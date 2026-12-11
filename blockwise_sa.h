@@ -22,6 +22,7 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <atomic>
 #include <future>
 #include <iostream>
 #include <sstream>
@@ -281,7 +282,9 @@ public:
 		_done(NULL)
 		{ _randomSrc.init(__seed); reset(); }
 
-	~KarkkainenBlockwiseSA() throw() {}
+	~KarkkainenBlockwiseSA() throw() {
+		delete[] _done;
+	}
 
 	/**
 	 * Allocate an amount of memory that simulates the peak memory
@@ -307,9 +310,9 @@ public:
 			// Launch threads if not
 			if(this->_nthreads > 1) {
 				if(_tparams.size() == 0) {
-					_done = new volatile bool[_sampleSuffs.size() + 1];
+					_done = new std::atomic<bool>[_sampleSuffs.size() + 1];
 					for (size_t i = 0; i < _sampleSuffs.size() + 1; i++) {
-						_done[i] = false;
+						_done[i].store(false);
 					}
 					_itrBuckets.resize(this->_nthreads);
 					_tparams.resize(this->_nthreads);
@@ -338,7 +341,7 @@ public:
 					nextBlock((int)_cur);
 					_cur++;
 				} else {
-					while(!_done[this->_itrBucketIdx]) {
+					while(!_done[this->_itrBucketIdx].load()) {
 						SLEEP(1);
 					}
 					// Read suffixes from a file
@@ -415,7 +418,7 @@ public:
 				}
 				sa_file.close();
 				sa->_itrBuckets[tid].clear();
-				sa->_done[cur] = true;
+				sa->_done[cur].store(true); // after its file is written
 			}
 		}
 	};
@@ -505,7 +508,10 @@ private:
 	EList<std::thread*> _threads;     /// thread list
 	EList<pair<KarkkainenBlockwiseSA*, int> > _tparams;
 	ELList<TIndexOffU>      _itrBuckets;  /// buckets
-	volatile bool *_done;        /// is a block processed?
+	// Is a block processed? Set by the pool thread that wrote the block's
+	// file, read by the thread that reads it: atomic, so the file's write
+	// happens before the read.
+	std::atomic<bool> *_done;
 };
 
 

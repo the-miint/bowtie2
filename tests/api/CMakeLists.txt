@@ -113,6 +113,10 @@ add_build_api_test(test_build_error)
 add_build_api_test(test_build_context_reuse)
 add_build_api_test(test_build_log_callback)
 add_build_api_test(test_build_no_stdout)
+# An empty reference file is skipped, and what read it freed
+add_build_api_test(test_build_empty_reference)
+target_compile_definitions(test_build_empty_reference PRIVATE
+  TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 
 # Phase 7 integration test — links combined lib (aligner + builder)
 add_executable(test_build_then_align test_build_then_align.c)

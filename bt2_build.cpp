@@ -382,6 +382,21 @@ static void driver(
 {
 	EList<FileBuf*> is(MISC_CAT);
 	EList<stringstream*> ss_holder(MISC_CAT); // track for cleanup
+	// Each reference input and string stream is freed however the build
+	// ends: an index that fails to build throws out of this function.
+	struct Inputs {
+		EList<FileBuf*>& is;
+		EList<stringstream*>& ss_holder;
+		~Inputs() {
+			for (size_t i = 0; i < is.size(); ++i) {
+				// FileBuf object closes file when deconstructed
+				delete is[i];
+			}
+			for (size_t i = 0; i < ss_holder.size(); ++i) {
+				delete ss_holder[i];
+			}
+		}
+	} inputs = { is, ss_holder };
 	bool bisulfite = false;
 	RefReadInParams refparams(false, reverse, nsToAs, bisulfite);
 	assert_gt(infiles.size(), 0);
@@ -433,6 +448,7 @@ static void driver(
 			assert(fb != NULL);
 			if(fb->peek() == -1 || fb->eof()) {
 				cerr << "Warning: Empty fasta file: '" << infile.c_str() << "'" << endl;
+				delete fb;
 				continue;
 			}
 			assert(!fb->eof());
@@ -546,15 +562,6 @@ static void driver(
 		}
 	}
 
-        for (size_t i = 0; i < is.size(); ++i) {
-		if (is[i] != NULL)
-			// FileBuf object closes file when deconstructed
-			delete is[i];
-        }
-	// Clean up stringstreams allocated for CMDLINE mode
-	for (size_t i = 0; i < ss_holder.size(); ++i) {
-		delete ss_holder[i];
-	}
 }
 
 static const char *argv0 = NULL;
