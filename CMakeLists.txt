@@ -349,6 +349,13 @@ install(FILES ${BOWTIE2_WRAPPER_SCRIPTS}
 
 # --- API tests ---
 if (BUILD_TESTING)
+  # The tests' fault injection (bt2_test_hooks.h), in the libraries they
+  # link; the executables above, and any other build, go without it.
+  foreach(lib bowtie2-align-s-lib bowtie2-align-l-lib bowtie2-build-s-lib
+              bowtie2-build-l-lib bowtie2-combined-s-lib)
+    target_sources(${lib} PRIVATE bt2_test_hooks.cpp)
+    target_compile_definitions(${lib} PRIVATE BT2_TEST_HOOKS)
+  endforeach()
   add_subdirectory(tests/api)
 endif()
 

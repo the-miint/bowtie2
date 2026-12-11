@@ -97,6 +97,20 @@ static inline int count_open_fds(void) {
 #endif
 }
 
+/* Start and join one thread, where there are threads: a runtime that starts
+   a thread of its own with the first (ThreadSanitizer's background thread)
+   has then started it, so a count taken after includes it. */
+#if TEST_HAS_THREADS
+#include <pthread.h>
+static inline void *test_no_op(void *arg) { return arg; }
+static inline void warm_up_threads(void) {
+    pthread_t t;
+    if (pthread_create(&t, NULL, test_no_op, NULL) == 0) pthread_join(t, NULL);
+}
+#else
+static inline void warm_up_threads(void) {}
+#endif
+
 /* Threads in this process (/proc/self/task, Linux), or -1 where not
    counted. */
 static inline int count_threads(void) {

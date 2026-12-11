@@ -593,6 +593,13 @@ int bt2_align_run(bt2_align_ctx_t *ctx,
 			delete patsrc;
 			set_last_error(ctx, "Out of memory during alignment");
 			return BT2_ERR_NOMEM;
+		} catch (const std::exception& e) {
+			g_api_columnar_nthreads = 0;
+			delete static_cast<AlnSinkColumnar *>(g_api_sink);
+			g_api_sink = NULL;
+			delete patsrc;
+			set_last_error(ctx, (std::string("bowtie2 driver threw an exception: ") + e.what()).c_str());
+			return BT2_ERR_INTERNAL;
 		} catch (...) {
 			g_api_columnar_nthreads = 0;
 			delete static_cast<AlnSinkColumnar *>(g_api_sink);

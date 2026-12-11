@@ -30,6 +30,7 @@
 #include <string>
 #include <exception>
 #include <mutex>
+#include <system_error>
 #include <thread>
 #include <time.h>
 #include <utility>
@@ -4672,6 +4673,7 @@ static void multiseedSearchWorkerThread(void (*worker)(void*), void *vp) {
 		multiseed_readahead_factory->stop();
 		((thread_tracking_pair*)vp)->done->fetch_add(1);
 	}
+	bt2_test_worker_exiting();
 }
 
 #ifndef _WIN32
@@ -4956,6 +4958,11 @@ static void multiseedSearch(
 		}
 #endif
 
+		// A worker that cannot start (no thread to be had) ends the run: the
+		// reads stop, so the workers that did start end, and its error goes
+		// on once they are joined, as a worker's own error does. Every
+		// worker thread is joined, so none is running when this returns.
+		std::exception_ptr start_error;
 		for(int i = 0; i < nthreads; i++) {
 			tids.push_back(i);
 			tps[i].tid = i;
@@ -4971,29 +4978,45 @@ static void multiseedSearch(
 				}
 				continue;
 			}
-			if(bowtie2p5) {
-				threads.push_back(new std::thread(multiseedSearchWorkerThread,
-					multiseedSearchWorker_2p5, (void*)&tps[i]));
-			} else {
-				threads.push_back(new std::thread(multiseedSearchWorkerThread,
-					multiseedSearchWorker, (void*)&tps[i]));
+			std::thread *worker = NULL;
+			try {
+				bt2_test_thread_starting(BT2_TEST_THREAD_WORKER);
+				worker = new std::thread(multiseedSearchWorkerThread,
+					bowtie2p5 ? multiseedSearchWorker_2p5 : multiseedSearchWorker,
+					(void*)&tps[i]);
+			} catch(const std::system_error& e) {
+				start_error = std::make_exception_ptr(std::system_error(e.code(),
+					"could not start alignment thread " + std::to_string(i + 1) +
+					" of " + std::to_string(nthreads)));
+			} catch(...) {
+				start_error = std::current_exception();
 			}
-			threads[i]->detach();
+			if(start_error) {
+				std::lock_guard<std::mutex> lk(multiseed_error_mutex);
+				if(!multiseed_error) multiseed_error = start_error;
+				readahead_factory.stop();
+				break;
+			}
+			threads.push_back(worker);
 			SLEEP(10);
 		}
 
+		if(!start_error) {
 #ifndef _WIN32
-		if(thread_stealing) {
-			int orig_threads = nthreads;
-			thread_monitor(pid, orig_threads, tids, threads);
-		}
+			if(thread_stealing) {
+				int orig_threads = nthreads;
+				thread_monitor(pid, orig_threads, tids, threads);
+			}
 #endif
-
-		while(all_threads_done < nthreads) {
-			SLEEP(10);
+			while(all_threads_done < nthreads) {
+				SLEEP(10);
+			}
 		}
-		for (int i = 0; i < nthreads; ++i) {
-			delete threads[i];
+		for (size_t i = 0; i < threads.size(); ++i) {
+			if(threads[i] != NULL) {
+				threads[i]->join();
+				delete threads[i];
+			}
 		}
 
 #ifndef _WIN32

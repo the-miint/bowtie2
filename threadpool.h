@@ -10,8 +10,12 @@
 #include <map>
 #include <mutex>
 #include <queue>
+#include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
+
+#include "bt2_test_hooks.h"
 
 template<typename T>
 class threadsafe_queue {
@@ -69,12 +73,31 @@ public:
 		{
 			try {
                                 for (int i = 0; i < nthreads; ++i) {
-                                        threads.emplace_back(
-                                                std::thread(&thread_pool::worker_thread, this));
+                                        try {
+                                                bt2_test_thread_starting(BT2_TEST_THREAD_POOL);
+                                                threads.emplace_back(
+                                                        std::thread(&thread_pool::worker_thread, this));
+                                        } catch (const std::system_error& e) {
+                                                throw std::system_error(e.code(),
+                                                        "could not start index-building thread " +
+                                                        std::to_string(i + 1) + " of " +
+                                                        std::to_string(nthreads));
+                                        }
                                         thread_id[threads[i].get_id()] = i;
                                 }
                         } catch (...) {
+				// The threads that started are woken, told to end and
+				// joined before the error goes on: a waiter would keep
+				// the condition variable's destruction waiting, and a
+				// joinable thread's destruction ends the process.
 				done = true;
+				{
+					std::lock_guard<std::mutex> lock(m);
+					cv.notify_all();
+				}
+				for (std::thread &thread : threads) {
+					thread.join();
+				}
 				throw;
 			}
 		}
