@@ -26,23 +26,18 @@
 extern "C" {
 	int bowtie_build(int argc, const char **argv);
 }
-/* What the last bowtie_build() threw (bt2_build.cpp) */
-extern char bt2_build_last_exception[];
 
 static std::mutex g_build_mutex;
 /* bt2_strerror() is in bt2_api_common.cpp (shared with aligner library) */
 
 /* ---- Helpers -------------------------------------------------------- */
 
-/* The error: msg, then ": " and detail when there is one. */
+/* The error: msg, then ": " and detail when there is one
+   (bt2_format_error). */
 static void set_build_last_error(bt2_build_ctx_t *ctx, const char *msg,
                                  const char *detail = NULL) {
 	if (!ctx) return;
-	if (detail != NULL) {
-		snprintf(ctx->last_error, sizeof(ctx->last_error), "%s: %s", msg, detail);
-	} else {
-		snprintf(ctx->last_error, sizeof(ctx->last_error), "%s", msg);
-	}
+	bt2_format_error(ctx->last_error, sizeof(ctx->last_error), msg, detail);
 }
 
 /* ---- Config initialization ----------------------------------------- */

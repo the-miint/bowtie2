@@ -121,18 +121,26 @@ static inline int count_threads(void) {
 #endif
 }
 
-/* Threads in this process once they number `want` again, waiting up to
-   100 ms for that, or -1 where not counted: a joined thread can stay
-   listed for a moment after its join returns, while the kernel finishes
-   it. A thread left running stays listed; a test that holds one
-   (bt2_test_hold_worker_exit) holds it for longer than this waits. */
+/* Threads in this process once they number `want` again, waiting at most
+   100 ms (by the monotonic clock) for that, or -1 where not counted: a
+   joined thread can stay listed for a moment after its join returns, while
+   the kernel finishes it. A thread left running stays listed; a test that
+   holds one (bt2_test_hold_worker_exit) holds it for longer than this
+   waits. */
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include <time.h>
 #include <unistd.h>
+static inline long test_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 #endif
 static inline int count_threads_back_to(int want) {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
+    long until = test_now_ms() + 100;
     int n = count_threads();
-    for (int i = 0; n != want && i < 100; i++) {
+    while (n != want && test_now_ms() < until) {
         usleep(1000);
         n = count_threads();
     }

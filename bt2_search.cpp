@@ -75,6 +75,7 @@
 #include "outq.h"
 #include "aligner_seed2.h"
 #include "bt2_search.h"
+#include "bt2_api_common.h"
 #include "start_thread.h"
 
 using namespace std;
@@ -5471,13 +5472,11 @@ bool bt2_index_is_large(const std::string& base) {
 	return false;
 }
 
+// What the last bowtie() threw (bt2_api_common.h).
+char bt2_align_last_exception[BT2_LAST_EXCEPTION_SIZE];
+
 // C++ name mangling is disabled for the bowtie() function to make it
 // easier to use Bowtie as a library.
-
-// What the last bowtie() threw, for the C API to report
-// (bt2_align_run_files); empty if it did not fail on a throw.
-char bt2_align_last_exception[1024];
-
 extern "C" {
 
 /**

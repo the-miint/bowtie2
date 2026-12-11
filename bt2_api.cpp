@@ -39,8 +39,6 @@
 extern "C" {
 	int bowtie(int argc, const char **argv);
 }
-/* What the last bowtie() threw (bt2_search.cpp) */
-extern char bt2_align_last_exception[];
 
 std::mutex g_bowtie_mutex;
 
@@ -65,16 +63,12 @@ static bool index_files_exist(const char *base) {
 	return false;
 }
 
-/* The error: msg, then ": " and detail when there is one. Allocates
-   nothing, for the catch blocks that report an exception. */
+/* The error: msg, then ": " and detail when there is one
+   (bt2_format_error). */
 static void set_last_error(bt2_align_ctx_t *ctx, const char *msg,
                            const char *detail = NULL) {
 	if (!ctx) return;
-	if (detail != NULL) {
-		snprintf(ctx->last_error, sizeof(ctx->last_error), "%s: %s", msg, detail);
-	} else {
-		snprintf(ctx->last_error, sizeof(ctx->last_error), "%s", msg);
-	}
+	bt2_format_error(ctx->last_error, sizeof(ctx->last_error), msg, detail);
 }
 
 static const char *preset_flag(int preset, int local_align) {
@@ -370,7 +364,9 @@ int bt2_align_run_files(bt2_align_ctx_t *ctx,
 
 		if (rc != 0 || col_sink == NULL) {
 			delete col_sink;
-			if (bt2_align_last_exception[0] != '\0') {
+			if (rc == 0) {
+				set_last_error(ctx, "No columnar sink after bowtie()");
+			} else if (bt2_align_last_exception[0] != '\0') {
 				set_last_error(ctx, "bowtie2 alignment failed",
 				               bt2_align_last_exception);
 			} else {

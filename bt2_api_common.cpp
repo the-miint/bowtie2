@@ -7,6 +7,16 @@
 #include "bt2_api_common.h"
 #include "bt2_log_streambuf.h"
 
+#include <stdio.h>
+
+void bt2_format_error(char *buf, size_t size, const char *msg, const char *detail) {
+	if (detail != NULL) {
+		snprintf(buf, size, "%s: %s", msg, detail);
+	} else {
+		snprintf(buf, size, "%s", msg);
+	}
+}
+
 /* Static mutex definition for CerrRedirectGuard */
 std::mutex CerrRedirectGuard::g_cerr_redirect_mtx_;
 

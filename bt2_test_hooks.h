@@ -50,7 +50,8 @@ void bt2_test_fail_index_block(int k);
 void bt2_test_thread_starting(int kind);
 /* As an alignment worker's thread ends. */
 void bt2_test_worker_exiting();
-/* As a builder thread takes a block: throws if this is the one to fail. */
+/* As a thread of the index builder's pool takes a block: throws if this
+   is the one to fail. */
 void bt2_test_index_block_starting();
 #else
 inline void bt2_test_thread_starting(int) {}

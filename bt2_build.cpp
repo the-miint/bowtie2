@@ -32,6 +32,7 @@
 #include "timer.h"
 #include "ref_read.h"
 #include "filebuf.h"
+#include "bt2_api_common.h"
 #include "reference.h"
 #include "ds.h"
 #ifdef WITH_ZSTD
@@ -566,9 +567,8 @@ static void driver(
 
 static const char *argv0 = NULL;
 
-// What the last bowtie_build() threw, for the C API to report
-// (bt2_build_run); empty if it did not fail on a throw.
-char bt2_build_last_exception[1024];
+// What the last bowtie_build() threw (bt2_api_common.h).
+char bt2_build_last_exception[BT2_LAST_EXCEPTION_SIZE];
 
 extern "C" {
 /**
