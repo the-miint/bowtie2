@@ -23,6 +23,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <iostream>
 #include <sstream>
@@ -48,6 +49,7 @@
 #include "timer.h"
 #include "ds.h"
 #include "mem_ids.h"
+#include "bt2_test_hooks.h"
 #include "word_io.h"
 #include "threadpool.h"
 
@@ -283,6 +285,16 @@ public:
 		{ _randomSrc.init(__seed); reset(); }
 
 	~KarkkainenBlockwiseSA() throw() {
+		// The pool's tasks use this object. A build that throws destroys it
+		// while they run: no block is taken from now on, and those being
+		// processed are waited for, before it goes.
+		{
+			ThreadSafe ts(_mutex);
+			_cur = _sampleSuffs.size() + 1;
+		}
+		for (size_t i = 0; i < _blocks.size(); i++) {
+			if (_blocks[i].valid()) _blocks[i].wait();
+		}
 		delete[] _done;
 	}
 
@@ -322,7 +334,7 @@ public:
 						if (tid == _nthreads - 1)
 							nextBlock_Worker((void *)&_tparams[tid]);
 						else
-							_pool.submit(nextBlock_Worker((void *)&_tparams[tid]));
+							_blocks.push_back(_pool.submit(nextBlock_Worker((void *)&_tparams[tid])));
 					}
 				}
 			}
@@ -342,6 +354,9 @@ public:
 					_cur++;
 				} else {
 					while(!_done[this->_itrBucketIdx].load()) {
+						// A block a pool thread failed on is never done:
+						// what it threw goes on from here.
+						rethrowFailedBlock();
 						SLEEP(1);
 					}
 					// Read suffixes from a file
@@ -402,6 +417,7 @@ public:
 					if(cur > sa->_sampleSuffs.size()) break;
 					sa->_cur++;
 				}
+				bt2_test_index_block_starting();
 				sa->nextBlock((int)cur, tid);
 				// Write suffixes into a file
 				std::ostringstream number; number << cur;
@@ -512,6 +528,19 @@ private:
 	// file, read by the thread that reads it: atomic, so the file's write
 	// happens before the read.
 	std::atomic<bool> *_done;
+	// The tasks submitted to the pool: each ends with what it threw, if a
+	// block failed, or once no block is left.
+	std::vector<std::future<void> > _blocks;
+
+	// Rethrow what a pool task threw, if one has ended so.
+	void rethrowFailedBlock() {
+		for (size_t i = 0; i < _blocks.size(); i++) {
+			if (_blocks[i].valid() &&
+			    _blocks[i].wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+				_blocks[i].get(); // throws what the task threw, if anything
+			}
+		}
+	}
 };
 
 

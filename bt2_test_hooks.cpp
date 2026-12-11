@@ -15,6 +15,15 @@ namespace {
    0 when none is. */
 std::atomic<int> g_fail_in[BT2_TEST_THREAD_KINDS];
 std::atomic<int> g_hold_ms(0);
+std::atomic<int> g_fail_block_in(0);
+
+/* Count `left` down at one event: whether this is the one (it was 1). */
+bool counted_down(std::atomic<int>& left) {
+	int now = left.load();
+	while (now > 0 && !left.compare_exchange_weak(now, now - 1)) {
+	}
+	return now == 1;
+}
 
 }
 
@@ -26,12 +35,19 @@ extern "C" void bt2_test_hold_worker_exit(int ms) {
 	g_hold_ms = ms > 0 ? ms : 0;
 }
 
+extern "C" void bt2_test_fail_index_block(int k) {
+	g_fail_block_in = k > 0 ? k : 0;
+}
+
 void bt2_test_thread_starting(int kind) {
-	int left = g_fail_in[kind].load();
-	while (left > 0 && !g_fail_in[kind].compare_exchange_weak(left, left - 1)) {
-	}
-	if (left == 1) {
+	if (counted_down(g_fail_in[kind])) {
 		throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+	}
+}
+
+void bt2_test_index_block_starting() {
+	if (counted_down(g_fail_block_in)) {
+		throw 1;
 	}
 }
 

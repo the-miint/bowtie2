@@ -135,6 +135,12 @@ add_build_api_test(test_build_no_stdout)
 add_build_api_test(test_build_empty_reference)
 target_compile_definitions(test_build_empty_reference PRIVATE
   TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+# A failed suffix-array block fails a build at more than one thread, with
+# no thread of it left running
+add_build_api_test(test_build_block_failure)
+target_compile_definitions(test_build_block_failure PRIVATE
+  TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(api-test_build_block_failure PROPERTIES TIMEOUT 300)
 
 # Phase 7 integration test — links combined lib (aligner + builder)
 add_executable(test_build_then_align test_build_then_align.c)

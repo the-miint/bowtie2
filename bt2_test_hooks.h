@@ -33,6 +33,12 @@ void bt2_test_fail_thread_start(int kind, int k);
    worker has counted itself done, before the thread ends; 0 for none. */
 void bt2_test_hold_worker_exit(int ms);
 
+/* Make the k-th block of the suffix array the index builder's threads take
+   from now on fail as one whose file cannot be written does (bowtie2
+   throws 1), and every block after it succeed; k = 0 makes none fail.
+   Blocks are taken in parallel only at more than one thread. */
+void bt2_test_fail_index_block(int k);
+
 #ifdef __cplusplus
 }
 
@@ -41,9 +47,12 @@ void bt2_test_hold_worker_exit(int ms);
 void bt2_test_thread_starting(int kind);
 /* As an alignment worker's thread ends. */
 void bt2_test_worker_exiting();
+/* As a builder thread takes a block: throws if this is the one to fail. */
+void bt2_test_index_block_starting();
 #else
 inline void bt2_test_thread_starting(int) {}
 inline void bt2_test_worker_exiting() {}
+inline void bt2_test_index_block_starting() {}
 #endif
 
 #endif /* __cplusplus */
