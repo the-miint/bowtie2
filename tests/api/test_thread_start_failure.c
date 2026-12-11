@@ -12,8 +12,9 @@
  *     must return BT2_ERR_INTERNAL with no output and an error naming the
  *     thread.
  *   - The index builder at nthreads=3 starts a pool of two threads. The
- *     test fails the second, with the first running. The run must fail,
- *     and bowtie2's message, naming the thread, must reach log_fn.
+ *     test fails the second, with the first running. The run must return
+ *     BT2_ERR_INTERNAL with an error naming the thread, and bowtie2's
+ *     message must reach log_fn.
  *
  * Where threads are counted (Linux), each failed run must leave as many as
  * there were before it (counted once a first thread has come and gone: a
@@ -153,7 +154,12 @@ static void build(bt2_build_ctx_t *ctx, int fail) {
     int after = count_threads();
     const char *what = fail ? "pool thread 2 of 2" : "no failure";
     if (fail) {
-        CHECK_MSG(rc != BT2_OK, "[%s] the build succeeded", what);
+        const char *error = bt2_build_last_error(ctx);
+        CHECK_MSG(rc == BT2_ERR_INTERNAL, "[%s] the build returned %s, not "
+                  "BT2_ERR_INTERNAL", what, bt2_strerror(rc));
+        CHECK_MSG(error != NULL && strstr(error, g_want) != NULL, "[%s] the "
+                  "error does not name the start: \"%s\"", what,
+                  error != NULL ? error : "(none)");
         CHECK_MSG(g_saw, "[%s] log_fn never got \"%s\"", what, g_want);
     } else {
         CHECK_MSG(rc == BT2_OK, "[%s] the build returned %s: %s", what,

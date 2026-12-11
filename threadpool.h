@@ -72,11 +72,15 @@ public:
 		done(false), nthreads(nthr)
 		{
 			try {
+                                // Room for every thread first, and each built
+                                // in place: a vector that grew after a thread
+                                // started would destroy a joinable thread if
+                                // it could not.
+                                threads.reserve(nthreads > 0 ? nthreads : 0);
                                 for (int i = 0; i < nthreads; ++i) {
                                         try {
                                                 bt2_test_thread_starting(BT2_TEST_THREAD_POOL);
-                                                threads.emplace_back(
-                                                        std::thread(&thread_pool::worker_thread, this));
+                                                threads.emplace_back(&thread_pool::worker_thread, this);
                                         } catch (const std::system_error& e) {
                                                 throw std::system_error(e.code(),
                                                         "could not start index-building thread " +

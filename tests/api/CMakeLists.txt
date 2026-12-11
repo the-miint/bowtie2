@@ -6,12 +6,6 @@
 # the libraries they link keep their own flags.
 add_compile_options(-UNDEBUG)
 
-# The libraries these tests link have the test hooks (bt2_test_hooks.h); so
-# must every test, which compiles bowtie2's headers' inline code itself: the
-# same inline code compiled with the hooks and without them in one program
-# is two definitions of it.
-add_compile_definitions(BT2_TEST_HOOKS)
-
 # Helper macro for C API test executables
 macro(add_api_test name)
   add_executable(${name} ${name}.c)

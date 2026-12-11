@@ -699,9 +699,15 @@ returns, and the context stays usable. `bt2_align_run` returns
 `BT2_ERR_INTERNAL`, and `bt2_align_last_error` names the thread, e.g.
 `bowtie2 driver threw an exception: could not start alignment thread 3 of 4:
 Resource temporarily unavailable` (the others: `the read-ahead thread`, `the
-output writer thread`). `bt2_align_run_files` and `bt2_build_run` return
-`BT2_ERR_INTERNAL` too, and bowtie2's message naming the thread (for the
-build, `index-building thread K of N`) goes to `log_fn`.
+output writer thread`). `bt2_build_run` returns `BT2_ERR_INTERNAL`, and
+`bt2_build_last_error` names the thread (`bowtie2-build failed: could not
+start index-building thread 2 of 2: ...`). `bt2_align_run_files` returns
+`BT2_ERR_INTERNAL`, and bowtie2's message naming the thread goes to
+`log_fn`.
+
+A build at more than one thread that fails while the pool's threads work
+(a block of the suffix array whose file cannot be written, on any thread)
+returns an error once they have stopped.
 
 At one thread the read parsing the reader thread would overlap with the
 search runs in line with it, so a run can be a few percent slower (on the
@@ -939,7 +945,14 @@ println!("cargo:rustc-link-lib=z");
   returning. Before, the workers were detached and could still be ending
   when the call returned.
 - `bt2_align_run`'s error after an exception in bowtie2 now carries the
-  exception's message (`bowtie2 driver threw an exception: ...`).
+  exception's message (`bowtie2 driver threw an exception: ...`), and so
+  does `bt2_build_run`'s (`bowtie2-build failed: ...`), which said only
+  that the build returned a non-zero exit code.
+- At more than one thread, a block of the suffix array that fails on a
+  pool thread (its file cannot be written) fails the build; the build used
+  to wait for it forever. A build that fails while the pool's threads work
+  stops them taking blocks and waits for them before freeing what they
+  use.
 - An output file that cannot be opened is an error again: the output
   writer's thread now starts after the file opens, so the failed
   constructor no longer ends the process (`bowtie2-align` with an unwritable
@@ -949,7 +962,8 @@ println!("cargo:rustc-link-lib=z");
   array, never freed, and read and written by different threads without
   synchronization (a data race).
 - A build that fails frees the reference inputs it opened, and an empty
-  reference file's reader is freed; each leaked a buffer.
+  reference file's reader is freed; each leaked a buffer. The warning for
+  an empty reference file names it (it named the whole input list).
 - ABI: no struct changes. `BT2_API_VERSION_PATCH` bumped 0 → 1.
 
 ### 0.5.0

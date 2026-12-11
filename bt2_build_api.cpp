@@ -26,6 +26,8 @@
 extern "C" {
 	int bowtie_build(int argc, const char **argv);
 }
+/* What the last bowtie_build() that failed threw (bt2_build.cpp) */
+extern std::string bowtie_build_error;
 
 static std::mutex g_build_mutex;
 /* bt2_strerror() is in bt2_api_common.cpp (shared with aligner library) */
@@ -212,6 +214,7 @@ int bt2_build_run(bt2_build_ctx_t *ctx,
 	argv.push_back(ctx->output_base_owned);
 
 	int rc;
+	std::string build_error; /* what the build threw, read under the lock */
 	{
 		std::lock_guard<std::mutex> lock(g_build_mutex);
 		CerrRedirectGuard cerr_guard(ctx->config.log_fn,
@@ -220,10 +223,13 @@ int bt2_build_run(bt2_build_ctx_t *ctx,
 		                             true /* redirect_cout: builder writes progress to cout */);
 
 		rc = bowtie_build((int)argv.size(), argv.data());
+		build_error = bowtie_build_error;
 	}
 
 	if (rc != 0) {
-		set_build_last_error(ctx, "bowtie2-build returned non-zero exit code");
+		set_build_last_error(ctx, build_error.empty()
+			? "bowtie2-build returned non-zero exit code"
+			: ("bowtie2-build failed: " + build_error).c_str());
 		return BT2_ERR_INTERNAL;
 	}
 

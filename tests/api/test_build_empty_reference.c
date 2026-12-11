@@ -1,6 +1,6 @@
 /*
  * An empty reference file among the build's inputs is skipped with a
- * warning, the index is built from the others, and what the build read the
+ * warning naming it, the index is built from the others, and what the build read the
  * empty file with is freed (the ASan lanes' leak check sees it otherwise).
  *
  * Run from PROJECT_SOURCE_DIR, where the example reference lives.
@@ -19,7 +19,8 @@ static int g_warned = 0;
 static void log_fn(void *user_data, int level, const char *msg) {
     (void)user_data;
     (void)level;
-    if (strstr(msg, "Empty fasta file") != NULL) g_warned = 1;
+    /* The warning names the empty file */
+    if (strstr(msg, "Empty fasta file: '" EMPTY "'") != NULL) g_warned = 1;
 }
 
 int main(void) {
@@ -46,7 +47,7 @@ int main(void) {
     int rc = bt2_build_run(ctx, NULL);
     CHECK_MSG(rc == BT2_OK, "the build returned %s: %s", bt2_strerror(rc),
               bt2_build_last_error(ctx));
-    CHECK_MSG(g_warned, "log_fn never got the empty file's warning");
+    CHECK_MSG(g_warned, "log_fn never got the warning naming %s", EMPTY);
     CHECK_MSG(file_exists(BUILT ".1.bt2"), "no %s", BUILT ".1.bt2");
     bt2_build_destroy(ctx);
     cleanup_index(BUILT);

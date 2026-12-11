@@ -447,7 +447,7 @@ static void driver(
 			}
 			assert(fb != NULL);
 			if(fb->peek() == -1 || fb->eof()) {
-				cerr << "Warning: Empty fasta file: '" << infile.c_str() << "'" << endl;
+				cerr << "Warning: Empty fasta file: '" << infiles[i].c_str() << "'" << endl;
 				delete fb;
 				continue;
 			}
@@ -566,12 +566,18 @@ static void driver(
 
 static const char *argv0 = NULL;
 
+// What the last bowtie_build() that failed threw, as words, for the C API
+// to report (bt2_build_run); empty after one that did not fail on a throw.
+string bowtie_build_error;
+
 extern "C" {
+
 /**
  * main function.  Parses command-line arguments.
  */
 int bowtie_build(int argc, const char **argv) {
 	string outfile;
+	bowtie_build_error.clear();
 	try {
 		// Reset all global state, including getopt state
 		opterr = optind = 1;
@@ -709,6 +715,7 @@ int bowtie_build(int argc, const char **argv) {
 			driver<S2bDnaString>(infile, infiles, outfile + ".rev", true, reverseType);
 		}
 	} catch(std::exception& e) {
+		bowtie_build_error = e.what();
 		cerr << "Error: Encountered exception: '" << e.what() << "'" << endl;
 		cerr << "Command: ";
 		for(int i = 0; i < argc; i++) cerr << argv[i] << " ";
@@ -717,6 +724,7 @@ int bowtie_build(int argc, const char **argv) {
 		return 1;
 	} catch(int e) {
 		if(e != 0) {
+			bowtie_build_error = "internal Bowtie 2 exception (#" + to_string(e) + ")";
 			cerr << "Error: Encountered internal Bowtie 2 exception (#" << e << ")" << endl;
 			cerr << "Command: ";
 			for(int i = 0; i < argc; i++) cerr << argv[i] << " ";
