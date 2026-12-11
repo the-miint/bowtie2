@@ -3,14 +3,15 @@
  * cannot be written: bowtie2 throws) fails the build, and the build returns
  * with none of its threads running and nothing it freed still in use.
  *
- * At nthreads=3 the builder's calling thread and its pool of two take the
- * blocks between them. The test fails the 1st, the 9th and the 40th block
- * taken (through the test builds' hook, bt2_test_hooks.h); which thread
- * takes each is up to the race, and either way the build must return an
- * error (not hang: a pool thread's failed block is never marked done) and,
- * where threads are counted (Linux), leave as many as before it. Under the
- * ASan lanes, freeing what the pool's threads still use is caught. Then a
- * build on the same context, with nothing failing, succeeds.
+ * At nthreads=3 the builder's pool of two threads takes the blocks, and
+ * its calling thread reads each block's file back. The test fails the 1st,
+ * the 9th and the 40th block taken (through the test builds' hook,
+ * bt2_test_hooks.h); which pool thread takes each is up to the race, and
+ * either way the build must return BT2_ERR_INTERNAL with what bowtie2
+ * threw (not hang: a failed block is never marked done) and, where threads
+ * are counted (Linux), leave as many as before it. Under the ASan lanes,
+ * freeing what the pool's threads still use is caught. Then a build on the
+ * same context, with nothing failing, succeeds.
  *
  * Run from PROJECT_SOURCE_DIR, where the example reference lives.
  */
@@ -18,9 +19,12 @@
 #include "bt2_test_hooks.h"
 #include "test_helpers.h"
 #include <stdio.h>
+#include <string.h>
 
 #define REF   "example/reference/lambda_virus.fa"
 #define BUILT TEST_SCRATCH_DIR "/build_block_failure"
+/* What a failed block throws (bowtie2's int 1), as the build reports it */
+#define THREW "internal Bowtie 2 exception (#1)"
 
 static int g_failures = 0;
 
@@ -29,9 +33,14 @@ static void build(bt2_build_ctx_t *ctx, int k) {
     bt2_test_fail_index_block(k);
     int rc = bt2_build_run(ctx, NULL);
     bt2_test_fail_index_block(0);
-    int after = count_threads();
+    int after = count_threads_back_to(before);
     if (k > 0) {
-        CHECK_MSG(rc != BT2_OK, "[block %d failing] the build succeeded", k);
+        const char *error = bt2_build_last_error(ctx);
+        CHECK_MSG(rc == BT2_ERR_INTERNAL, "[block %d failing] the build "
+                  "returned %s, not BT2_ERR_INTERNAL", k, bt2_strerror(rc));
+        CHECK_MSG(error != NULL && strstr(error, THREW) != NULL, "[block %d "
+                  "failing] the error is not \"" THREW "\": \"%s\"", k,
+                  error != NULL ? error : "(none)");
     } else {
         CHECK_MSG(rc == BT2_OK, "[no failure] the build returned %s: %s",
                   bt2_strerror(rc), bt2_build_last_error(ctx));

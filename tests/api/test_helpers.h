@@ -121,6 +121,28 @@ static inline int count_threads(void) {
 #endif
 }
 
+/* Threads in this process once they number `want` again, waiting up to
+   100 ms for that, or -1 where not counted: a joined thread can stay
+   listed for a moment after its join returns, while the kernel finishes
+   it. A thread left running stays listed; a test that holds one
+   (bt2_test_hold_worker_exit) holds it for longer than this waits. */
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include <unistd.h>
+#endif
+static inline int count_threads_back_to(int want) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+    int n = count_threads();
+    for (int i = 0; n != want && i < 100; i++) {
+        usleep(1000);
+        n = count_threads();
+    }
+    return n;
+#else
+    (void)want;
+    return -1;
+#endif
+}
+
 /* The SAM flag of a record that did not align. */
 #define SAM_FLAG_UNMAPPED 0x4
 

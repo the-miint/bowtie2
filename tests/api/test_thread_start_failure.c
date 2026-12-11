@@ -5,12 +5,13 @@
  * context usable. For each thread a run starts:
  *
  *   - Alignment at nthreads=3 starts the output writer, the read-ahead
- *     reader and three workers, in that order. The test fails the writer's
- *     start, the reader's, the first worker's, and the third worker's, with
- *     the first two running (each is held as it ends, so it still is when
- *     the third fails). The run (bt2_align_run, on reads held in memory)
+ *     reader and three workers, in that order. On reads held in memory
+ *     (bt2_align_run) the test fails the writer's start, the reader's, the
+ *     first worker's, and the third worker's, with the first two running
+ *     (each is held as it ends, so it still is when the third fails); from
+ *     the reads' file (bt2_align_run_files), the second worker's. The run
  *     must return BT2_ERR_INTERNAL with no output and an error naming the
- *     thread.
+ *     thread; from the file, bowtie2's message must reach log_fn too.
  *   - The index builder at nthreads=3 starts a pool of two threads. The
  *     test fails the second, with the first running. The run must return
  *     BT2_ERR_INTERNAL with an error naming the thread, and bowtie2's
@@ -18,8 +19,9 @@
  *
  * Where threads are counted (Linux), each failed run must leave as many as
  * there were before it (counted once a first thread has come and gone: a
- * sanitizer's own thread starts with the first). Then the same context runs again, with no start
- * failing, and succeeds.
+ * sanitizer's own thread starts with the first). The same context then
+ * runs again with no start failing, and succeeds: an alignment makes as
+ * many records as the run before the failures did.
  *
  * Starts fail through the test builds' hook (bt2_test_hooks.h). Run from
  * PROJECT_SOURCE_DIR, where the example index and reads live.
@@ -73,7 +75,7 @@ static void free_reads(void) {
     }
 }
 
-/* Whether log_fn got a line holding g_want (the build's message). */
+/* Whether log_fn got a line holding g_want (bowtie2's message). */
 static const char *g_want;
 static int g_saw;
 
@@ -83,41 +85,70 @@ static void log_fn(void *user_data, int level, const char *msg) {
     if (g_want != NULL && strstr(msg, g_want) != NULL) g_saw = 1;
 }
 
-/* Align READS at three threads with the `kind` start numbered `k` failing
+/* Align at three threads, on READS's first N_READS reads held in memory
+   or (files) on READS itself, with the `kind` start numbered `k` failing
    (k = 0: none), and check what came of it: `want` is the start the error
-   names, or NULL for a run that must succeed. */
-static void align(bt2_align_ctx_t *ctx, int kind, int k, const char *want) {
+   names, or NULL for a run that must succeed. Returns the records a run
+   that succeeded made. */
+static size_t align(bt2_align_ctx_t *ctx, int files, int kind, int k,
+                    const char *want) {
+    const char *from = files ? "the file" : "memory";
+    const char *what = want != NULL ? want : "no failure";
     int before = count_threads();
+    g_want = want;
+    g_saw = 0;
     bt2_test_fail_thread_start(kind, k);
     bt2_align_output_t *out = NULL;
-    bt2_input_t input;
-    bt2_input_init(&input);
-    input.names = (const char **)g_names;
-    input.seqs = (const char **)g_seqs;
-    input.quals = (const char **)g_quals;
-    input.n_reads = g_n_reads;
-    int rc = bt2_align_run(ctx, &input, &out, NULL);
+    int rc;
+    if (files) {
+        const char *mate1[] = { READS };
+        rc = bt2_align_run_files(ctx, mate1, 1, NULL, 0, &out, NULL);
+    } else {
+        bt2_input_t input;
+        bt2_input_init(&input);
+        input.names = (const char **)g_names;
+        input.seqs = (const char **)g_seqs;
+        input.quals = (const char **)g_quals;
+        input.n_reads = g_n_reads;
+        rc = bt2_align_run(ctx, &input, &out, NULL);
+    }
     bt2_test_fail_thread_start(kind, 0);
-    int after = count_threads();
+    int after = count_threads_back_to(before);
 
+    size_t records = 0;
     if (want == NULL) {
-        CHECK_MSG(rc == BT2_OK, "[no failure] run returned %s: %s",
-                  bt2_strerror(rc), bt2_align_last_error(ctx));
-        CHECK_MSG(out != NULL && out->n_records > 0, "[no failure] no records");
+        CHECK_MSG(rc == BT2_OK, "[from %s, %s] run returned %s: %s", from,
+                  what, bt2_strerror(rc), bt2_align_last_error(ctx));
+        CHECK_MSG(out != NULL && out->n_records > 0, "[from %s, %s] no "
+                  "records", from, what);
+        if (out != NULL) records = out->n_records;
     } else {
         const char *error = bt2_align_last_error(ctx);
-        CHECK_MSG(rc == BT2_ERR_INTERNAL, "[%s] run returned %s, not "
-                  "BT2_ERR_INTERNAL", want, bt2_strerror(rc));
-        CHECK_MSG(out == NULL, "[%s] the run failed but set an output", want);
-        CHECK_MSG(error != NULL && strstr(error, want) != NULL, "[%s] the "
-                  "error does not name the start: \"%s\"", want,
+        CHECK_MSG(rc == BT2_ERR_INTERNAL, "[from %s, %s] run returned %s, "
+                  "not BT2_ERR_INTERNAL", from, what, bt2_strerror(rc));
+        CHECK_MSG(out == NULL, "[from %s, %s] the run failed but set an "
+                  "output", from, what);
+        CHECK_MSG(error != NULL && strstr(error, want) != NULL, "[from %s, "
+                  "%s] the error does not name the start: \"%s\"", from, what,
                   error != NULL ? error : "(none)");
+        if (files) {
+            CHECK_MSG(g_saw, "[from %s, %s] log_fn never got it", from, what);
+        }
     }
-    CHECK_MSG(before < 0 || after == before, "[%s] %d threads before the "
-              "run, %d after", want != NULL ? want : "no failure", before, after);
-    printf("test_thread_start_failure[align, %s]: %s; threads %d, then %d\n",
-           want != NULL ? want : "no failure", bt2_strerror(rc), before, after);
+    CHECK_MSG(before < 0 || after == before, "[from %s, %s] %d threads "
+              "before the run, %d after", from, what, before, after);
+    printf("test_thread_start_failure[align from %s, %s]: %s; threads %d, "
+           "then %d\n", from, what, bt2_strerror(rc), before, after);
     bt2_align_output_free(out);
+    return records;
+}
+
+/* A run with no start failing, after the failures: it must make as many
+   records as `first`, the run before them. */
+static void align_again(bt2_align_ctx_t *ctx, int files, size_t first) {
+    size_t again = align(ctx, files, BT2_TEST_THREAD_WORKER, 0, NULL);
+    CHECK_MSG(again == first, "[from %s] %zu records after the failures, %zu "
+              "before", files ? "the file" : "memory", again, first);
 }
 
 static void check_align(void) {
@@ -125,7 +156,7 @@ static void check_align(void) {
     bt2_align_config_init(&config);
     config.index_path = INDEX;
     config.nthreads = 3;
-    config.quiet = 1;
+    config.log_fn = log_fn;
     int err = BT2_OK;
     bt2_align_ctx_t *ctx = bt2_align_create(&config, &err);
     if (ctx == NULL) {
@@ -133,11 +164,15 @@ static void check_align(void) {
         return;
     }
     bt2_test_hold_worker_exit(HOLD_MS);
-    align(ctx, BT2_TEST_THREAD_WRITER, 1, "could not start the output writer thread");
-    align(ctx, BT2_TEST_THREAD_READER, 1, "could not start the read-ahead thread");
-    align(ctx, BT2_TEST_THREAD_WORKER, 1, "could not start alignment thread 1 of 3");
-    align(ctx, BT2_TEST_THREAD_WORKER, 3, "could not start alignment thread 3 of 3");
-    align(ctx, BT2_TEST_THREAD_WORKER, 0, NULL);
+    size_t first = align(ctx, 0, BT2_TEST_THREAD_WORKER, 0, NULL);
+    align(ctx, 0, BT2_TEST_THREAD_WRITER, 1, "could not start the output writer thread");
+    align(ctx, 0, BT2_TEST_THREAD_READER, 1, "could not start the read-ahead thread");
+    align(ctx, 0, BT2_TEST_THREAD_WORKER, 1, "could not start alignment thread 1 of 3");
+    align(ctx, 0, BT2_TEST_THREAD_WORKER, 3, "could not start alignment thread 3 of 3");
+    align_again(ctx, 0, first);
+    first = align(ctx, 1, BT2_TEST_THREAD_WORKER, 0, NULL);
+    align(ctx, 1, BT2_TEST_THREAD_WORKER, 2, "could not start alignment thread 2 of 3");
+    align_again(ctx, 1, first);
     bt2_test_hold_worker_exit(0);
     bt2_align_destroy(ctx);
 }
@@ -146,12 +181,12 @@ static void check_align(void) {
    or none failing. */
 static void build(bt2_build_ctx_t *ctx, int fail) {
     int before = count_threads();
-    g_want = "could not start index-building thread 2 of 2";
+    g_want = "could not start index-building pool thread 2 of 2";
     g_saw = 0;
     bt2_test_fail_thread_start(BT2_TEST_THREAD_POOL, fail ? 2 : 0);
     int rc = bt2_build_run(ctx, NULL);
     bt2_test_fail_thread_start(BT2_TEST_THREAD_POOL, 0);
-    int after = count_threads();
+    int after = count_threads_back_to(before);
     const char *what = fail ? "pool thread 2 of 2" : "no failure";
     if (fail) {
         const char *error = bt2_build_last_error(ctx);

@@ -53,10 +53,14 @@ static void check(const char *what, const std::string& path, bool by_string,
     std::string got = construct(path, by_string);
     bt2_test_fail_thread_start(BT2_TEST_THREAD_WRITER, 0);
     const char *ctor = by_string ? "std::string" : "const char *";
-    CHECK_MSG(got.compare(0, want.size(), want) == 0, "[%s, %s] threw \"%s\", "
-              "not \"%s\"", what, ctor, got.c_str(), want.c_str());
-    CHECK_MSG(threads < 0 || count_threads() == threads, "[%s, %s] %d threads "
-              "before, %d after", what, ctor, threads, count_threads());
+    // want: what the message starts with, or "" for nothing thrown
+    bool as_wanted = want.empty() ? got.empty()
+                                  : got.compare(0, want.size(), want) == 0;
+    CHECK_MSG(as_wanted, "[%s, %s] threw \"%s\", not \"%s\"", what, ctor,
+              got.c_str(), want.c_str());
+    int threads_after = count_threads_back_to(threads);
+    CHECK_MSG(threads < 0 || threads_after == threads, "[%s, %s] %d threads "
+              "before, %d after", what, ctor, threads, threads_after);
     CHECK_MSG(fds < 0 || count_open_fds() == fds, "[%s, %s] %d descriptors "
               "open before, %d after", what, ctor, fds, count_open_fds());
 }

@@ -33,11 +33,10 @@
 #include <queue>
 #include <atomic>
 #include <exception>
-#include <system_error>
 #include "alphabet.h"
 #include "assert_helpers.h"
-#include "bt2_test_hooks.h"
 #include "random_source.h"
+#include "start_thread.h"
 #include "threading.h"
 #include "qual.h"
 #include "search_globals.h"
@@ -1349,7 +1348,8 @@ public:
 		psq_idle_(useCV,psfact_,n),
 		read_error_(),
 		stopped_(false),
-		asynct_(async ? startReader(this) : std::thread()) {}
+		asynct_(async ? startThread(BT2_TEST_THREAD_READER, "the read-ahead thread",
+			0, 0, readAsync, this) : std::thread()) {}
 
 	~PatternSourceReadAheadFactory() {
 		finish();
@@ -1589,16 +1589,6 @@ private:
 			return make_pair(true, false);
 		}
 		return ps->nextReadPair();
-	}
-
-	// The reader thread.
-	static std::thread startReader(PatternSourceReadAheadFactory *obj) {
-		try {
-			bt2_test_thread_starting(BT2_TEST_THREAD_READER);
-			return std::thread(readAsync, obj);
-		} catch(const std::system_error& e) {
-			throw std::system_error(e.code(), "could not start the read-ahead thread");
-		}
 	}
 
         static void readAsync(PatternSourceReadAheadFactory *obj) {

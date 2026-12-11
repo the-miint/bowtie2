@@ -566,18 +566,17 @@ static void driver(
 
 static const char *argv0 = NULL;
 
-// What the last bowtie_build() that failed threw, as words, for the C API
-// to report (bt2_build_run); empty after one that did not fail on a throw.
-string bowtie_build_error;
+// What the last bowtie_build() threw, for the C API to report
+// (bt2_build_run); empty if it did not fail on a throw.
+char bt2_build_last_exception[1024];
 
 extern "C" {
-
 /**
  * main function.  Parses command-line arguments.
  */
 int bowtie_build(int argc, const char **argv) {
 	string outfile;
-	bowtie_build_error.clear();
+	bt2_build_last_exception[0] = '\0';
 	try {
 		// Reset all global state, including getopt state
 		opterr = optind = 1;
@@ -715,7 +714,8 @@ int bowtie_build(int argc, const char **argv) {
 			driver<S2bDnaString>(infile, infiles, outfile + ".rev", true, reverseType);
 		}
 	} catch(std::exception& e) {
-		bowtie_build_error = e.what();
+		snprintf(bt2_build_last_exception, sizeof(bt2_build_last_exception),
+		         "%s", e.what());
 		cerr << "Error: Encountered exception: '" << e.what() << "'" << endl;
 		cerr << "Command: ";
 		for(int i = 0; i < argc; i++) cerr << argv[i] << " ";
@@ -724,7 +724,8 @@ int bowtie_build(int argc, const char **argv) {
 		return 1;
 	} catch(int e) {
 		if(e != 0) {
-			bowtie_build_error = "internal Bowtie 2 exception (#" + to_string(e) + ")";
+			snprintf(bt2_build_last_exception, sizeof(bt2_build_last_exception),
+			         "internal Bowtie 2 exception (#%d)", e);
 			cerr << "Error: Encountered internal Bowtie 2 exception (#" << e << ")" << endl;
 			cerr << "Command: ";
 			for(int i = 0; i < argc; i++) cerr << argv[i] << " ";

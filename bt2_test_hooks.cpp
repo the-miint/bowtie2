@@ -41,6 +41,12 @@ extern "C" void bt2_test_fail_index_block(int k) {
 
 void bt2_test_thread_starting(int kind) {
 	if (counted_down(g_fail_in[kind])) {
+		if (kind == BT2_TEST_THREAD_POOL) {
+			// Let the pool threads that did start reach their wait on the
+			// pool's condition variable first: a pool that then ends them
+			// without waking them hangs on every run, not on some.
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		}
 		throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
 	}
 }

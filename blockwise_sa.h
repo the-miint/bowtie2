@@ -328,6 +328,9 @@ public:
 					}
 					_itrBuckets.resize(this->_nthreads);
 					_tparams.resize(this->_nthreads);
+					// Room for every task's future first: one dropped as
+					// the list failed to grow would leave its task unwaited.
+					_blocks.reserve(this->_nthreads);
 					for(int tid = 0; tid < this->_nthreads; tid++) {
 						_tparams[tid].first = this;
 						_tparams[tid].second = tid;

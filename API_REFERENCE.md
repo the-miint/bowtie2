@@ -134,12 +134,14 @@ cd build && ctest --output-on-failure
 The API tests (`tests/api`) are compiled with `NDEBUG` undefined, so their
 `assert()`s check in every build type; the libraries keep their flags.
 
-With `BUILD_TESTING` on (CTest's default) the libraries, and the tests, are
-also compiled with `BT2_TEST_HOOKS` and `bt2_test_hooks.cpp`: fault
-injection the tests arm (`bt2_test_hooks.h`), which makes a chosen thread
-start fail, or holds an alignment worker as it ends; unarmed it changes
-nothing. A library built for use elsewhere (`-DBUILD_TESTING=OFF`, or a
-build that compiles the sources itself) has none of it.
+With `BUILD_TESTING` on (CTest's default) the libraries also compile
+`bt2_test_hooks.cpp`, and are compiled with `BT2_TEST_HOOKS`, a PUBLIC
+definition: whatever links one, the tests included, compiles with it too.
+It is fault injection the tests arm (`bt2_test_hooks.h`): it makes a chosen
+thread start fail, holds an alignment worker as it ends, or fails a block
+of the index builder's suffix array; unarmed it changes nothing. A library
+built for use elsewhere (`-DBUILD_TESTING=OFF`, or a build that compiles
+the sources itself) has none of it.
 
 ### WebAssembly
 
@@ -695,19 +697,20 @@ pool (WebAssembly's Workers) has each one back before its next run.
 A thread that cannot start (`pthread_create` refuses it: a process or
 container thread limit, or a WebAssembly pool of Workers used up) fails the
 run. The threads that did start are stopped and joined before the call
-returns, and the context stays usable. `bt2_align_run` returns
-`BT2_ERR_INTERNAL`, and `bt2_align_last_error` names the thread, e.g.
-`bowtie2 driver threw an exception: could not start alignment thread 3 of 4:
-Resource temporarily unavailable` (the others: `the read-ahead thread`, `the
-output writer thread`). `bt2_build_run` returns `BT2_ERR_INTERNAL`, and
-`bt2_build_last_error` names the thread (`bowtie2-build failed: could not
-start index-building thread 2 of 2: ...`). `bt2_align_run_files` returns
-`BT2_ERR_INTERNAL`, and bowtie2's message naming the thread goes to
-`log_fn`.
+returns, and the context stays usable. The call returns `BT2_ERR_INTERNAL`,
+and its last error names the thread:
+
+- `bt2_align_run`: `bowtie2 driver threw an exception: could not start
+  alignment thread 3 of 4: Resource temporarily unavailable` (the others:
+  `the read-ahead thread`, `the output writer thread`);
+- `bt2_align_run_files`: `bowtie2 alignment failed: could not start ...`,
+  and bowtie2's own message goes to `log_fn`;
+- `bt2_build_run`: `bowtie2-build failed: could not start index-building
+  pool thread 2 of 2: ...`, and bowtie2's own message goes to `log_fn`.
 
 A build at more than one thread that fails while the pool's threads work
-(a block of the suffix array whose file cannot be written, on any thread)
-returns an error once they have stopped.
+(a block of the suffix array whose file cannot be written, on any of the
+pool's threads) returns an error once they have stopped.
 
 At one thread the read parsing the reader thread would overlap with the
 search runs in line with it, so a run can be a few percent slower (on the
@@ -945,18 +948,19 @@ println!("cargo:rustc-link-lib=z");
   returning. Before, the workers were detached and could still be ending
   when the call returned.
 - `bt2_align_run`'s error after an exception in bowtie2 now carries the
-  exception's message (`bowtie2 driver threw an exception: ...`), and so
-  does `bt2_build_run`'s (`bowtie2-build failed: ...`), which said only
-  that the build returned a non-zero exit code.
+  exception's message (`bowtie2 driver threw an exception: ...`), and so do
+  `bt2_align_run_files`'s (`bowtie2 alignment failed: ...`) and
+  `bt2_build_run`'s (`bowtie2-build failed: ...`), which said only that
+  bowtie2 returned a non-zero exit code.
 - At more than one thread, a block of the suffix array that fails on a
   pool thread (its file cannot be written) fails the build; the build used
   to wait for it forever. A build that fails while the pool's threads work
-  stops them taking blocks and waits for them before freeing what they
-  use.
+  stops them taking blocks, and waits for the blocks they are working on
+  before freeing what those use.
 - An output file that cannot be opened is an error again: the output
   writer's thread now starts after the file opens, so the failed
-  constructor no longer ends the process (`bowtie2-align` with an unwritable
-  `-S` path aborted).
+  constructor no longer ends the process (the bowtie2 aligner,
+  `bowtie2-align-s` or `-l`, with an unwritable `-S` path aborted).
 - The index builder at `nthreads > 1` frees the flags its threads mark
   finished blocks with, and they are atomic: they were a `volatile bool`
   array, never freed, and read and written by different threads without

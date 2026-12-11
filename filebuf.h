@@ -26,14 +26,13 @@
 #include <condition_variable>
 #include <exception>
 #include <stdexcept>
-#include <system_error>
 #include <thread>
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
 #include <stdexcept>
 #include "assert_helpers.h"
-#include "bt2_test_hooks.h"
+#include "start_thread.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <zlib.h>
@@ -1052,25 +1051,16 @@ private:
 		}
 	}
 
-	// The writer thread, or none (async false), when flush() writes itself.
-	static std::thread startWriter(bool async, AsyncData *d) {
-		if(!async) return std::thread();
-		try {
-			bt2_test_thread_starting(BT2_TEST_THREAD_WRITER);
-			return std::thread(writeAsync, d);
-		} catch(const std::system_error& e) {
-			throw std::system_error(e.code(), "could not start the output writer thread");
-		}
-	}
-
-	// Start the writer thread (async) once the file is open, the last thing
-	// a constructor does: a constructor that throws leaves no thread
-	// running (destroying a joinable thread ends the process), and frees
-	// what it holds, its file too if it opened it (own_file), since its
-	// destructor does not run.
+	// Start the writer thread (async; without it flush() writes itself)
+	// once the file is open, the last thing a constructor does: a
+	// constructor that throws leaves no thread running (destroying a
+	// joinable thread ends the process), and frees what it holds, its file
+	// too if it opened it (own_file), since its destructor does not run.
 	void startWriting(bool async, bool own_file) {
+		if(!async) return;
 		try {
-			asynct_ = startWriter(async, &asyncData_);
+			asynct_ = startThread(BT2_TEST_THREAD_WRITER,
+				"the output writer thread", 0, 0, writeAsync, &asyncData_);
 		} catch(...) {
 			release(own_file);
 			throw;

@@ -42,7 +42,7 @@ int main(void) {
     bt2_align_output_t *out = NULL;
     const char *inputs[] = { READS };
     int rc = bt2_align_run_files(ctx, inputs, 1, NULL, 0, &out, NULL);
-    int after = count_threads();
+    int after = count_threads_back_to(before);
     bt2_test_hold_worker_exit(0);
 
     int failed = 0;

@@ -1,11 +1,13 @@
 /*
- * Fault injection for the API tests. A build defines BT2_TEST_HOOKS only
- * for the libraries the tests in tests/api link (CMakeLists.txt, under
- * BUILD_TESTING), which then also compile bt2_test_hooks.cpp; elsewhere the
- * library side below is empty and costs nothing.
+ * Fault injection for the API tests. Under BUILD_TESTING, CMakeLists.txt
+ * compiles bt2_test_hooks.cpp into the libraries the tests in tests/api
+ * link and defines BT2_TEST_HOOKS for them, PUBLIC, so that whatever links
+ * one compiles with it too. Without it the library side below compiles to
+ * empty inline functions.
  *
  * The tests (C) arm the hooks; the library (C++) calls them where it
- * starts a thread and where an alignment worker's thread ends.
+ * starts a thread (start_thread.h), where an alignment worker's thread
+ * ends, and where a thread of the index builder's pool takes a block.
  */
 #ifndef BT2_TEST_HOOKS_H_
 #define BT2_TEST_HOOKS_H_
@@ -33,10 +35,11 @@ void bt2_test_fail_thread_start(int kind, int k);
    worker has counted itself done, before the thread ends; 0 for none. */
 void bt2_test_hold_worker_exit(int ms);
 
-/* Make the k-th block of the suffix array the index builder's threads take
+/* Make the k-th block of the suffix array the index builder's pool takes
    from now on fail as one whose file cannot be written does (bowtie2
    throws 1), and every block after it succeed; k = 0 makes none fail.
-   Blocks are taken in parallel only at more than one thread. */
+   Only a build at more than one thread has a pool: at one, the builder
+   takes each block itself and never reaches this hook. */
 void bt2_test_fail_index_block(int k);
 
 #ifdef __cplusplus

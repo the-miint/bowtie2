@@ -10,6 +10,9 @@ add_compile_options(-UNDEBUG)
 macro(add_api_test name)
   add_executable(${name} ${name}.c)
   target_link_libraries(${name} bowtie2-align-s-lib)
+  # Where a test writes its files
+  target_compile_definitions(${name} PRIVATE
+    TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
   set_target_properties(${name} PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED ON)
@@ -104,10 +107,14 @@ add_test(NAME api-test_outfilebuf_start
 set_tests_properties(api-test_outfilebuf_start PROPERTIES
   SKIP_RETURN_CODE 77
   TIMEOUT 120)
+
 # Phase 6 tests — index builder API (link against build library)
 macro(add_build_api_test name)
   add_executable(${name} ${name}.c)
   target_link_libraries(${name} bowtie2-build-s-lib)
+  # Where a test writes its files
+  target_compile_definitions(${name} PRIVATE
+    TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
   set_target_properties(${name} PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED ON)
@@ -127,13 +134,9 @@ add_build_api_test(test_build_log_callback)
 add_build_api_test(test_build_no_stdout)
 # An empty reference file is skipped, and what read it freed
 add_build_api_test(test_build_empty_reference)
-target_compile_definitions(test_build_empty_reference PRIVATE
-  TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 # A failed suffix-array block fails a build at more than one thread, with
 # no thread of it left running
 add_build_api_test(test_build_block_failure)
-target_compile_definitions(test_build_block_failure PRIVATE
-  TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 set_tests_properties(api-test_build_block_failure PROPERTIES TIMEOUT 300)
 
 # Phase 7 integration test — links combined lib (aligner + builder)
