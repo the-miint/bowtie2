@@ -7,7 +7,7 @@ pattern.
 
 **Header:** `bt2_api.h`
 **License:** GPL-3.0-or-later (same as bowtie2)
-**Version:** 0.5.0
+**Version:** 0.5.1
 
 ## Table of Contents
 
@@ -133,6 +133,13 @@ cd build && ctest --output-on-failure
 
 The API tests (`tests/api`) are compiled with `NDEBUG` undefined, so their
 `assert()`s check in every build type; the libraries keep their flags.
+
+With `BUILD_TESTING` on (CTest's default) the libraries, and the tests, are
+also compiled with `BT2_TEST_HOOKS` and `bt2_test_hooks.cpp`: fault
+injection the tests arm (`bt2_test_hooks.h`), which makes a chosen thread
+start fail, or holds an alignment worker as it ends; unarmed it changes
+nothing. A library built for use elsewhere (`-DBUILD_TESTING=OFF`, or a
+build that compiles the sources itself) has none of it.
 
 ### WebAssembly
 
@@ -679,8 +686,22 @@ What a run starts, by `nthreads`:
 
 | Call | `nthreads = 1` | `nthreads = N > 1` |
 |------|----------------|--------------------|
-| `bt2_align_run`, `bt2_align_run_files` | No thread: the worker, the read-ahead reader and the output writer run on the calling thread | N workers, one read-ahead reader and one output writer; every worker has finished its reads, and the reader and writer are joined, before the call returns |
-| `bt2_build_run` | No thread | Worker threads for index construction |
+| `bt2_align_run`, `bt2_align_run_files` | No thread: the worker, the read-ahead reader and the output writer run on the calling thread | N workers, one read-ahead reader and one output writer, all joined before the call returns |
+| `bt2_build_run` | No thread | N - 1 worker threads for index construction, joined before the call returns |
+
+No thread a run starts outlives it, so a host that runs threads on a fixed
+pool (WebAssembly's Workers) has each one back before its next run.
+
+A thread that cannot start (`pthread_create` refuses it: a process or
+container thread limit, or a WebAssembly pool of Workers used up) fails the
+run. The threads that did start are stopped and joined before the call
+returns, and the context stays usable. `bt2_align_run` returns
+`BT2_ERR_INTERNAL`, and `bt2_align_last_error` names the thread, e.g.
+`bowtie2 driver threw an exception: could not start alignment thread 3 of 4:
+Resource temporarily unavailable` (the others: `the read-ahead thread`, `the
+output writer thread`). `bt2_align_run_files` and `bt2_build_run` return
+`BT2_ERR_INTERNAL` too, and bowtie2's message naming the thread (for the
+build, `index-building thread K of N`) goes to `log_fn`.
 
 At one thread the read parsing the reader thread would overlap with the
 search runs in line with it, so a run can be a few percent slower (on the
@@ -906,6 +927,30 @@ println!("cargo:rustc-link-lib=z");
 ---
 
 ## Changelog
+
+### 0.5.1
+
+- A thread that cannot start fails the run with `BT2_ERR_INTERNAL` and an
+  error naming it, and the threads that did start are stopped and joined
+  first (see [Threads](#threads)). An alignment worker that could not start
+  used to leave the ones started before it running on memory the failed
+  call had freed (a crash); the index builder's pool hung.
+- `bt2_align_run` and `bt2_align_run_files` join their worker threads before
+  returning. Before, the workers were detached and could still be ending
+  when the call returned.
+- `bt2_align_run`'s error after an exception in bowtie2 now carries the
+  exception's message (`bowtie2 driver threw an exception: ...`).
+- An output file that cannot be opened is an error again: the output
+  writer's thread now starts after the file opens, so the failed
+  constructor no longer ends the process (`bowtie2-align` with an unwritable
+  `-S` path aborted).
+- The index builder at `nthreads > 1` frees the flags its threads mark
+  finished blocks with, and they are atomic: they were a `volatile bool`
+  array, never freed, and read and written by different threads without
+  synchronization (a data race).
+- A build that fails frees the reference inputs it opened, and an empty
+  reference file's reader is freed; each leaked a buffer.
+- ABI: no struct changes. `BT2_API_VERSION_PATCH` bumped 0 → 1.
 
 ### 0.5.0
 
