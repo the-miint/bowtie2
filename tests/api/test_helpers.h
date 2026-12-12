@@ -122,12 +122,12 @@ static inline int count_threads(void) {
 #endif
 }
 
-/* Threads in this process once they number `want` again, waiting at most
-   100 ms (by the monotonic clock) for that, or -1 where not counted: a
-   joined thread can stay listed for a moment after its join returns, while
-   the kernel finishes it. A thread left running stays listed; a test that
-   holds one (bt2_test_hold_worker_exit) holds it for longer than this
-   waits. */
+/* A thread can stay listed for a moment after its join returns, while the
+   kernel finishes it, so a count taken just after a join can include it.
+   A test counts threads before a run with count_threads_settled and after
+   it with count_threads_back_to, and checks that the run left no more
+   than there were: fewer is a thread that had not yet gone, more is a
+   thread left running. */
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include <time.h>
 #include <unistd.h>
@@ -137,11 +137,35 @@ static inline long test_now_ms(void) {
     return (long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 #endif
+/* Threads in this process once the count has held for 20 ms (waiting at
+   most 200 ms), or -1 where not counted. */
+static inline int count_threads_settled(void) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+    int n = count_threads();
+    long changed = test_now_ms(), until = changed + 200;
+    while (test_now_ms() < until && test_now_ms() - changed < 20) {
+        usleep(1000);
+        int now = count_threads();
+        if (now != n) {
+            n = now;
+            changed = test_now_ms();
+        }
+    }
+    return n;
+#else
+    return -1;
+#endif
+}
+
+/* Threads in this process once they number `want` or fewer, waiting at most
+   100 ms (by the monotonic clock) for that, or -1 where not counted. A
+   thread left running stays listed; a test that holds one
+   (bt2_test_hold_worker_exit) holds it for longer than this waits. */
 static inline int count_threads_back_to(int want) {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
     long until = test_now_ms() + 100;
     int n = count_threads();
-    while (n != want && test_now_ms() < until) {
+    while (n > want && test_now_ms() < until) {
         usleep(1000);
         n = count_threads();
     }

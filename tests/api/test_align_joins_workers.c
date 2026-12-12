@@ -6,7 +6,7 @@
  *
  * Each worker is held as it ends (bt2_test_hooks.h), after it has counted
  * itself done; the run aligns at three threads, and where threads are
- * counted (Linux) as many must be alive when it returns as before it.
+ * counted (Linux) no more may be alive when it returns than before it.
  * Elsewhere the test skips.
  *
  * Run from PROJECT_SOURCE_DIR, where the example index and reads live.
@@ -38,7 +38,7 @@ int main(void) {
     }
     warm_up_threads();
     bt2_test_hold_worker_exit(HOLD_MS);
-    int before = count_threads();
+    int before = count_threads_settled();
     bt2_align_output_t *out = NULL;
     const char *inputs[] = { READS };
     int rc = bt2_align_run_files(ctx, inputs, 1, NULL, 0, &out, NULL);
@@ -51,7 +51,7 @@ int main(void) {
                 bt2_align_last_error(ctx));
         failed = 1;
     }
-    if (after != before) {
+    if (after > before) {
         fprintf(stderr, "FAIL: %d threads before the run, %d when it returned\n",
                 before, after);
         failed = 1;

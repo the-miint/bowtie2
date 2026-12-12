@@ -17,9 +17,9 @@
  *     BT2_ERR_INTERNAL with an error naming the thread, and bowtie2's
  *     message must reach log_fn.
  *
- * Where threads are counted (Linux), each failed run must leave as many as
- * there were before it (counted once a first thread has come and gone: a
- * sanitizer's own thread starts with the first). The same context then
+ * Where threads are counted (Linux), each failed run must leave no more
+ * than there were before it (counted once a first thread has come and
+ * gone: a sanitizer's own thread starts with the first). The same context then
  * runs again with no start failing, and succeeds: an alignment makes as
  * many records as the run before the failures did.
  *
@@ -68,7 +68,7 @@ static size_t align(bt2_align_ctx_t *ctx, int files, int kind, int k,
                     const char *want) {
     const char *from = files ? "the file" : "memory";
     const char *what = want != NULL ? want : "no failure";
-    int before = count_threads();
+    int before = count_threads_settled();
     g_want = want;
     g_saw = 0;
     bt2_test_fail_thread_start(kind, k);
@@ -109,7 +109,7 @@ static size_t align(bt2_align_ctx_t *ctx, int files, int kind, int k,
             CHECK_MSG(g_saw, "[from %s, %s] log_fn never got it", from, what);
         }
     }
-    CHECK_MSG(before < 0 || after == before, "[from %s, %s] %d threads "
+    CHECK_MSG(before < 0 || after <= before, "[from %s, %s] %d threads "
               "before the run, %d after", from, what, before, after);
     printf("test_thread_start_failure[align from %s, %s]: %s; threads %d, "
            "then %d\n", from, what, bt2_strerror(rc), before, after);
@@ -154,7 +154,7 @@ static void check_align(void) {
 /* Build REF at three threads with the pool's second start failing (fail)
    or none failing. */
 static void build(bt2_build_ctx_t *ctx, int fail) {
-    int before = count_threads();
+    int before = count_threads_settled();
     g_want = "could not start index-building pool thread 2 of 2";
     g_saw = 0;
     bt2_test_fail_thread_start(BT2_TEST_THREAD_POOL, fail ? 2 : 0);
@@ -175,7 +175,7 @@ static void build(bt2_build_ctx_t *ctx, int fail) {
                   bt2_strerror(rc), bt2_build_last_error(ctx));
         CHECK_MSG(file_exists(BUILT ".1.bt2"), "[%s] no %s", what, BUILT ".1.bt2");
     }
-    CHECK_MSG(before < 0 || after == before, "[%s] %d threads before the "
+    CHECK_MSG(before < 0 || after <= before, "[%s] %d threads before the "
               "build, %d after", what, before, after);
     printf("test_thread_start_failure[build, %s]: %s; threads %d, then %d\n",
            what, bt2_strerror(rc), before, after);

@@ -9,7 +9,7 @@
  * bt2_test_hooks.h); which pool thread takes each is up to the race, and
  * either way the build must return BT2_ERR_INTERNAL with what bowtie2
  * threw (not hang: a failed block is never marked done) and, where threads
- * are counted (Linux), leave as many as before it. Under the ASan lanes,
+ * are counted (Linux), leave no more than there were before it. Under the ASan lanes,
  * freeing what the pool's threads still use is caught. Then a build on the
  * same context, with nothing failing, succeeds.
  *
@@ -29,7 +29,7 @@
 static int g_failures = 0;
 
 static void build(bt2_build_ctx_t *ctx, int k) {
-    int before = count_threads();
+    int before = count_threads_settled();
     bt2_test_fail_index_block(k);
     int rc = bt2_build_run(ctx, NULL);
     bt2_test_fail_index_block(0);
@@ -46,7 +46,7 @@ static void build(bt2_build_ctx_t *ctx, int k) {
                   bt2_strerror(rc), bt2_build_last_error(ctx));
         CHECK_MSG(file_exists(BUILT ".1.bt2"), "[no failure] no %s", BUILT ".1.bt2");
     }
-    CHECK_MSG(before < 0 || after == before, "[block %d failing] %d threads "
+    CHECK_MSG(before < 0 || after <= before, "[block %d failing] %d threads "
               "before the build, %d after", k, before, after);
     printf("test_build_block_failure[block %d failing]: %s; threads %d, then %d\n",
            k, bt2_strerror(rc), before, after);

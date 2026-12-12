@@ -47,7 +47,7 @@ static std::string construct(const std::string& path, bool by_string) {
 
 static void check(const char *what, const std::string& path, bool by_string,
                   bool fail_writer, const std::string& want) {
-    int threads = count_threads();
+    int threads = count_threads_settled();
     int fds = count_open_fds();
     if (fail_writer) bt2_test_fail_thread_start(BT2_TEST_THREAD_WRITER, 1);
     std::string got = construct(path, by_string);
@@ -59,7 +59,7 @@ static void check(const char *what, const std::string& path, bool by_string,
     CHECK_MSG(as_wanted, "[%s, %s] threw \"%s\", not \"%s\"", what, ctor,
               got.c_str(), want.c_str());
     int threads_after = count_threads_back_to(threads);
-    CHECK_MSG(threads < 0 || threads_after == threads, "[%s, %s] %d threads "
+    CHECK_MSG(threads < 0 || threads_after <= threads, "[%s, %s] %d threads "
               "before, %d after", what, ctor, threads, threads_after);
     CHECK_MSG(fds < 0 || count_open_fds() == fds, "[%s, %s] %d descriptors "
               "open before, %d after", what, ctor, fds, count_open_fds());
