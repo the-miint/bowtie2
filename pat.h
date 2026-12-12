@@ -36,6 +36,7 @@
 #include "alphabet.h"
 #include "assert_helpers.h"
 #include "random_source.h"
+#include "start_thread.h"
 #include "threading.h"
 #include "qual.h"
 #include "search_globals.h"
@@ -1347,7 +1348,8 @@ public:
 		psq_idle_(useCV,psfact_,n),
 		read_error_(),
 		stopped_(false),
-		asynct_(async ? std::thread(readAsync, this) : std::thread()) {}
+		asynct_(async ? startThread(BT2_TEST_THREAD_READER, "the read-ahead thread",
+			0, 0, readAsync, this) : std::thread()) {}
 
 	~PatternSourceReadAheadFactory() {
 		finish();

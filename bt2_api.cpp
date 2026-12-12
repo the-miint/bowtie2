@@ -63,10 +63,12 @@ static bool index_files_exist(const char *base) {
 	return false;
 }
 
-static void set_last_error(bt2_align_ctx_t *ctx, const char *msg) {
+/* The error: msg, then ": " and detail when there is one
+   (bt2_format_error). */
+static void set_last_error(bt2_align_ctx_t *ctx, const char *msg,
+                           const char *detail = NULL) {
 	if (!ctx) return;
-	strncpy(ctx->last_error, msg, sizeof(ctx->last_error) - 1);
-	ctx->last_error[sizeof(ctx->last_error) - 1] = '\0';
+	bt2_format_error(ctx->last_error, sizeof(ctx->last_error), msg, detail);
 }
 
 static const char *preset_flag(int preset, int local_align) {
@@ -362,7 +364,14 @@ int bt2_align_run_files(bt2_align_ctx_t *ctx,
 
 		if (rc != 0 || col_sink == NULL) {
 			delete col_sink;
-			set_last_error(ctx, "bowtie2 alignment returned non-zero exit code");
+			if (rc == 0) {
+				set_last_error(ctx, "No columnar sink after bowtie()");
+			} else if (bt2_align_last_exception[0] != '\0') {
+				set_last_error(ctx, "bowtie2 alignment failed",
+				               bt2_align_last_exception);
+			} else {
+				set_last_error(ctx, "bowtie2 alignment returned non-zero exit code");
+			}
 			return BT2_ERR_INTERNAL;
 		}
 
@@ -571,6 +580,17 @@ int bt2_align_run(bt2_align_ctx_t *ctx,
 #else
 			"/dev/null";
 #endif
+		/* A driver() that throws leaves the sink and the reads to free,
+		   as each catch below does before it returns. */
+		auto fail = [&](int code, const char *msg, const char *detail) -> int {
+			g_api_columnar_nthreads = 0;
+			delete static_cast<AlnSinkColumnar *>(g_api_sink);
+			g_api_sink = NULL;
+			delete patsrc;
+			set_last_error(ctx, msg, detail);
+			return code;
+		};
+		static const char *const driver_threw = "bowtie2 driver threw an exception";
 		try {
 			if (bt2_index_is_large(ctx->config.index_path)) {
 				driver_api_large(ctx->config.index_path, nulldev,
@@ -580,26 +600,13 @@ int bt2_align_run(bt2_align_ctx_t *ctx,
 				                 patsrc, NULL);
 			}
 		} catch (const Bt2ApiException& e) {
-			g_api_columnar_nthreads = 0;
-			delete static_cast<AlnSinkColumnar *>(g_api_sink);
-			g_api_sink = NULL;
-			delete patsrc;
-			set_last_error(ctx, e.what());
-			return e.error_code;
+			return fail(e.error_code, e.what(), NULL);
 		} catch (const std::bad_alloc&) {
-			g_api_columnar_nthreads = 0;
-			delete static_cast<AlnSinkColumnar *>(g_api_sink);
-			g_api_sink = NULL;
-			delete patsrc;
-			set_last_error(ctx, "Out of memory during alignment");
-			return BT2_ERR_NOMEM;
+			return fail(BT2_ERR_NOMEM, "Out of memory during alignment", NULL);
+		} catch (const std::exception& e) {
+			return fail(BT2_ERR_INTERNAL, driver_threw, e.what());
 		} catch (...) {
-			g_api_columnar_nthreads = 0;
-			delete static_cast<AlnSinkColumnar *>(g_api_sink);
-			g_api_sink = NULL;
-			delete patsrc;
-			set_last_error(ctx, "bowtie2 driver threw an exception");
-			return BT2_ERR_INTERNAL;
+			return fail(BT2_ERR_INTERNAL, driver_threw, NULL);
 		}
 
 		/* Retrieve the columnar sink that driver() created */

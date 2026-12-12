@@ -9,6 +9,7 @@
  *   bench_api memory <index> <reads.fq> [reads2.fq]  [iterations]
  */
 #include "bt2_api.h"
+#include "test_helpers.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,81 +19,6 @@ static double now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
-}
-
-/* Simple FASTQ reader into parallel arrays */
-static int read_fastq(const char *path,
-                      char ***names_out, char ***seqs_out, char ***quals_out,
-                      size_t *n_out, char **backing_out) {
-    FILE *f = fopen(path, "r");
-    if (!f) { fprintf(stderr, "Cannot open %s\n", path); return -1; }
-
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (sz <= 0) { fclose(f); *n_out = 0; return 0; }
-
-    char *buf = (char *)malloc((size_t)sz + 1);
-    if (!buf) { fclose(f); return -1; }
-    size_t rd = fread(buf, 1, (size_t)sz, f);
-    fclose(f);
-    buf[rd] = '\0';
-
-    size_t n_lines = 0;
-    for (size_t i = 0; i < rd; i++)
-        if (buf[i] == '\n') n_lines++;
-    size_t capacity = (n_lines / 4) + 1;
-
-    char **names = (char **)malloc(capacity * sizeof(char *));
-    char **seqs  = (char **)malloc(capacity * sizeof(char *));
-    char **quals = (char **)malloc(capacity * sizeof(char *));
-    if (!names || !seqs || !quals) {
-        free(buf); free(names); free(seqs); free(quals);
-        return -1;
-    }
-
-    size_t n = 0;
-    char *p = buf;
-    while (*p) {
-        if (*p != '@') break;
-        p++;
-        char *name_start = p;
-        while (*p && *p != '\n') p++;
-        if (*p) *p++ = '\0';
-        char *sp = strchr(name_start, ' ');
-        if (sp) *sp = '\0';
-
-        char *seq_start = p;
-        while (*p && *p != '\n') p++;
-        if (*p) *p++ = '\0';
-
-        while (*p && *p != '\n') p++;
-        if (*p) p++;
-
-        char *qual_start = p;
-        while (*p && *p != '\n') p++;
-        if (*p) *p++ = '\0';
-
-        if (n >= capacity) {
-            size_t new_cap = capacity * 2;
-            names = (char **)realloc(names, new_cap * sizeof(char *));
-            seqs  = (char **)realloc(seqs,  new_cap * sizeof(char *));
-            quals = (char **)realloc(quals, new_cap * sizeof(char *));
-            capacity = new_cap;
-        }
-
-        names[n] = name_start;
-        seqs[n]  = seq_start;
-        quals[n] = qual_start;
-        n++;
-    }
-
-    *names_out = names;
-    *seqs_out  = seqs;
-    *quals_out = quals;
-    *n_out = n;
-    *backing_out = buf;
-    return 0;
 }
 
 int main(int argc, char **argv) {

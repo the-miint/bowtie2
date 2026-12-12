@@ -32,10 +32,12 @@ static std::mutex g_build_mutex;
 
 /* ---- Helpers -------------------------------------------------------- */
 
-static void set_build_last_error(bt2_build_ctx_t *ctx, const char *msg) {
+/* The error: msg, then ": " and detail when there is one
+   (bt2_format_error). */
+static void set_build_last_error(bt2_build_ctx_t *ctx, const char *msg,
+                                 const char *detail = NULL) {
 	if (!ctx) return;
-	strncpy(ctx->last_error, msg, sizeof(ctx->last_error) - 1);
-	ctx->last_error[sizeof(ctx->last_error) - 1] = '\0';
+	bt2_format_error(ctx->last_error, sizeof(ctx->last_error), msg, detail);
 }
 
 /* ---- Config initialization ----------------------------------------- */
@@ -211,7 +213,6 @@ int bt2_build_run(bt2_build_ctx_t *ctx,
 	argv.push_back(ref_list.c_str());
 	argv.push_back(ctx->output_base_owned);
 
-	int rc;
 	{
 		std::lock_guard<std::mutex> lock(g_build_mutex);
 		CerrRedirectGuard cerr_guard(ctx->config.log_fn,
@@ -219,12 +220,17 @@ int bt2_build_run(bt2_build_ctx_t *ctx,
 		                             ctx->config.quiet,
 		                             true /* redirect_cout: builder writes progress to cout */);
 
-		rc = bowtie_build((int)argv.size(), argv.data());
-	}
-
-	if (rc != 0) {
-		set_build_last_error(ctx, "bowtie2-build returned non-zero exit code");
-		return BT2_ERR_INTERNAL;
+		int rc = bowtie_build((int)argv.size(), argv.data());
+		if (rc != 0) {
+			/* Under the lock: the next build clears what this one threw */
+			if (bt2_build_last_exception[0] != '\0') {
+				set_build_last_error(ctx, "bowtie2-build failed",
+				                     bt2_build_last_exception);
+			} else {
+				set_build_last_error(ctx, "bowtie2-build returned non-zero exit code");
+			}
+			return BT2_ERR_INTERNAL;
+		}
 	}
 
 	if (stats_out) {

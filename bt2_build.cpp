@@ -32,6 +32,7 @@
 #include "timer.h"
 #include "ref_read.h"
 #include "filebuf.h"
+#include "bt2_api_common.h"
 #include "reference.h"
 #include "ds.h"
 #ifdef WITH_ZSTD
@@ -382,6 +383,21 @@ static void driver(
 {
 	EList<FileBuf*> is(MISC_CAT);
 	EList<stringstream*> ss_holder(MISC_CAT); // track for cleanup
+	// Each reference input and string stream is freed however the build
+	// ends: an index that fails to build throws out of this function.
+	struct Inputs {
+		EList<FileBuf*>& is;
+		EList<stringstream*>& ss_holder;
+		~Inputs() {
+			for (size_t i = 0; i < is.size(); ++i) {
+				// FileBuf object closes file when deconstructed
+				delete is[i];
+			}
+			for (size_t i = 0; i < ss_holder.size(); ++i) {
+				delete ss_holder[i];
+			}
+		}
+	} inputs = { is, ss_holder };
 	bool bisulfite = false;
 	RefReadInParams refparams(false, reverse, nsToAs, bisulfite);
 	assert_gt(infiles.size(), 0);
@@ -432,7 +448,8 @@ static void driver(
 			}
 			assert(fb != NULL);
 			if(fb->peek() == -1 || fb->eof()) {
-				cerr << "Warning: Empty fasta file: '" << infile.c_str() << "'" << endl;
+				cerr << "Warning: Empty fasta file: '" << infiles[i].c_str() << "'" << endl;
+				delete fb;
 				continue;
 			}
 			assert(!fb->eof());
@@ -546,18 +563,12 @@ static void driver(
 		}
 	}
 
-        for (size_t i = 0; i < is.size(); ++i) {
-		if (is[i] != NULL)
-			// FileBuf object closes file when deconstructed
-			delete is[i];
-        }
-	// Clean up stringstreams allocated for CMDLINE mode
-	for (size_t i = 0; i < ss_holder.size(); ++i) {
-		delete ss_holder[i];
-	}
 }
 
 static const char *argv0 = NULL;
+
+// What the last bowtie_build() threw (bt2_api_common.h).
+char bt2_build_last_exception[BT2_LAST_EXCEPTION_SIZE];
 
 extern "C" {
 /**
@@ -565,6 +576,7 @@ extern "C" {
  */
 int bowtie_build(int argc, const char **argv) {
 	string outfile;
+	bt2_build_last_exception[0] = '\0';
 	try {
 		// Reset all global state, including getopt state
 		opterr = optind = 1;
@@ -702,6 +714,8 @@ int bowtie_build(int argc, const char **argv) {
 			driver<S2bDnaString>(infile, infiles, outfile + ".rev", true, reverseType);
 		}
 	} catch(std::exception& e) {
+		snprintf(bt2_build_last_exception, sizeof(bt2_build_last_exception),
+		         "%s", e.what());
 		cerr << "Error: Encountered exception: '" << e.what() << "'" << endl;
 		cerr << "Command: ";
 		for(int i = 0; i < argc; i++) cerr << argv[i] << " ";
@@ -710,6 +724,8 @@ int bowtie_build(int argc, const char **argv) {
 		return 1;
 	} catch(int e) {
 		if(e != 0) {
+			snprintf(bt2_build_last_exception, sizeof(bt2_build_last_exception),
+			         "internal Bowtie 2 exception (#%d)", e);
 			cerr << "Error: Encountered internal Bowtie 2 exception (#" << e << ")" << endl;
 			cerr << "Command: ";
 			for(int i = 0; i < argc; i++) cerr << argv[i] << " ";
