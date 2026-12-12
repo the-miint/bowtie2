@@ -44,36 +44,10 @@
 
 static int g_failures = 0;
 
-/* READS's first N_READS records, as bt2_align_run takes them. */
-static char *g_names[N_READS], *g_seqs[N_READS], *g_quals[N_READS];
+/* READS's records (read_fastq), of which a run from memory aligns the
+   first N_READS. */
+static char **g_names, **g_seqs, **g_quals, *g_backing;
 static size_t g_n_reads;
-
-static int read_reads(void) {
-    FILE *f = fopen(READS, "r");
-    if (f == NULL) return 0;
-    char lines[4][1024];
-    while (g_n_reads < N_READS) {
-        int i;
-        for (i = 0; i < 4 && fgets(lines[i], sizeof(lines[i]), f) != NULL; i++) {
-            lines[i][strcspn(lines[i], "\r\n")] = '\0';
-        }
-        if (i < 4) break;
-        g_names[g_n_reads] = strdup(lines[0] + 1);
-        g_seqs[g_n_reads] = strdup(lines[1]);
-        g_quals[g_n_reads] = strdup(lines[3]);
-        g_n_reads++;
-    }
-    fclose(f);
-    return g_n_reads == N_READS;
-}
-
-static void free_reads(void) {
-    for (size_t i = 0; i < g_n_reads; i++) {
-        free(g_names[i]);
-        free(g_seqs[i]);
-        free(g_quals[i]);
-    }
-}
 
 /* Whether log_fn got a line holding g_want (bowtie2's message). */
 static const char *g_want;
@@ -109,7 +83,7 @@ static size_t align(bt2_align_ctx_t *ctx, int files, int kind, int k,
         input.names = (const char **)g_names;
         input.seqs = (const char **)g_seqs;
         input.quals = (const char **)g_quals;
-        input.n_reads = g_n_reads;
+        input.n_reads = N_READS;
         rc = bt2_align_run(ctx, &input, &out, NULL);
     }
     bt2_test_fail_thread_start(kind, 0);
@@ -234,12 +208,16 @@ int main(void) {
         return TEST_SKIP;
     }
     warm_up_threads();
-    if (!read_reads()) {
+    if (read_fastq(READS, &g_names, &g_seqs, &g_quals, &g_n_reads, &g_backing) != 0 ||
+        g_n_reads < N_READS) {
         fprintf(stderr, "FAIL: could not read %d reads from %s\n", N_READS, READS);
         return 1;
     }
     check_align();
-    free_reads();
+    free(g_names);
+    free(g_seqs);
+    free(g_quals);
+    free(g_backing);
     check_build();
     if (g_failures != 0) {
         fprintf(stderr, "test_thread_start_failure: %d check(s) failed\n", g_failures);

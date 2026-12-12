@@ -7,102 +7,10 @@
  * (the options are api_dump's)
  */
 #include "bt2_api.h"
+#include "test_helpers.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-/* Simple FASTQ reader: reads all records into parallel arrays.
-   Caller frees names, seqs, quals, and the backing buffer. */
-static int read_fastq(const char *path,
-                      char ***names_out, char ***seqs_out, char ***quals_out,
-                      size_t *n_out, char **backing_out) {
-    FILE *f = fopen(path, "r");
-    if (!f) { fprintf(stderr, "Cannot open %s\n", path); return -1; }
-
-    /* Read entire file */
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (sz <= 0) { fclose(f); *n_out = 0; return 0; }
-
-    char *buf = (char *)malloc((size_t)sz + 1);
-    if (!buf) { fclose(f); return -1; }
-    size_t rd = fread(buf, 1, (size_t)sz, f);
-    fclose(f);
-    buf[rd] = '\0';
-
-    /* Count records (each has 4 lines: @name, seq, +, qual) */
-    size_t n_lines = 0;
-    for (size_t i = 0; i < rd; i++)
-        if (buf[i] == '\n') n_lines++;
-    size_t capacity = (n_lines / 4) + 1;
-
-    char **names = (char **)malloc(capacity * sizeof(char *));
-    char **seqs  = (char **)malloc(capacity * sizeof(char *));
-    char **quals = (char **)malloc(capacity * sizeof(char *));
-    if (!names || !seqs || !quals) {
-        free(buf); free(names); free(seqs); free(quals);
-        return -1;
-    }
-
-    size_t n = 0;
-    char *p = buf;
-    while (*p) {
-        /* @name */
-        if (*p != '@') break;
-        p++; /* skip '@' */
-        char *name_start = p;
-        while (*p && *p != '\n') p++;
-        if (*p) *p++ = '\0';
-        /* Trim name at first space (FASTQ convention) */
-        char *sp = strchr(name_start, ' ');
-        if (sp) *sp = '\0';
-
-        /* sequence */
-        char *seq_start = p;
-        while (*p && *p != '\n') p++;
-        if (*p) *p++ = '\0';
-
-        /* + line */
-        while (*p && *p != '\n') p++;
-        if (*p) p++;
-
-        /* quality */
-        char *qual_start = p;
-        while (*p && *p != '\n') p++;
-        if (*p) *p++ = '\0';
-
-        if (n >= capacity) {
-            size_t new_cap = capacity * 2;
-            char **tmp_n = (char **)realloc(names, new_cap * sizeof(char *));
-            char **tmp_s = (char **)realloc(seqs,  new_cap * sizeof(char *));
-            char **tmp_q = (char **)realloc(quals, new_cap * sizeof(char *));
-            if (!tmp_n || !tmp_s || !tmp_q) {
-                free(tmp_n ? tmp_n : names);
-                free(tmp_s ? tmp_s : seqs);
-                free(tmp_q ? tmp_q : quals);
-                free(buf);
-                return -1;
-            }
-            names = tmp_n;
-            seqs  = tmp_s;
-            quals = tmp_q;
-            capacity = new_cap;
-        }
-
-        names[n] = name_start;
-        seqs[n]  = seq_start;
-        quals[n] = qual_start;
-        n++;
-    }
-
-    *names_out = names;
-    *seqs_out  = seqs;
-    *quals_out = quals;
-    *n_out = n;
-    *backing_out = buf;
-    return 0;
-}
 
 int main(int argc, char **argv) {
     if (argc < 3) {

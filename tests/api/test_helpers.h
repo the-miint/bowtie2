@@ -7,6 +7,7 @@
 #include "bt2_api.h"
 #include <dirent.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Create a truncated/invalid index file set at the given base path.
@@ -149,6 +150,75 @@ static inline int count_threads_back_to(int want) {
     (void)want;
     return -1;
 #endif
+}
+
+/* The line at *p, NUL-terminated in place (a CR before its newline cut
+   too); *p moves past it. */
+static inline char *test_next_line(char **p) {
+    char *line = *p;
+    while (**p && **p != '\n') (*p)++;
+    if (**p) *(*p)++ = '\0';
+    size_t len = strlen(line);
+    if (len > 0 && line[len - 1] == '\r') line[len - 1] = '\0';
+    return line;
+}
+
+/* Read a FASTQ file's records into memory, as bt2_align_run takes them:
+   parallel arrays of names (cut at the first space), sequences and
+   qualities, pointing into one buffer (*backing_out). The caller frees the
+   three arrays and the buffer. Returns 0, or -1 with a message on stderr
+   if the file cannot be read. */
+static inline int read_fastq(const char *path,
+                             char ***names_out, char ***seqs_out, char ***quals_out,
+                             size_t *n_out, char **backing_out) {
+    *names_out = *seqs_out = *quals_out = NULL;
+    *backing_out = NULL;
+    *n_out = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "Cannot open %s\n", path); return -1; }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return 0; }
+    char *buf = (char *)malloc((size_t)sz + 1);
+    if (!buf) { fclose(f); return -1; }
+    size_t rd = fread(buf, 1, (size_t)sz, f);
+    fclose(f);
+    buf[rd] = '\0';
+
+    /* A record takes four lines (the last may lack its newline), so this
+       many slots hold every record. */
+    size_t n_lines = 0;
+    for (size_t i = 0; i < rd; i++)
+        if (buf[i] == '\n') n_lines++;
+    size_t capacity = n_lines / 4 + 1;
+    char **names = (char **)malloc(capacity * sizeof(char *));
+    char **seqs  = (char **)malloc(capacity * sizeof(char *));
+    char **quals = (char **)malloc(capacity * sizeof(char *));
+    if (!names || !seqs || !quals) {
+        free(buf); free(names); free(seqs); free(quals);
+        return -1;
+    }
+
+    size_t n = 0;
+    char *p = buf;
+    while (*p == '@' && n < capacity) {
+        p++;
+        names[n] = test_next_line(&p);
+        char *space = strchr(names[n], ' ');
+        if (space) *space = '\0';
+        seqs[n] = test_next_line(&p);
+        test_next_line(&p); /* the + line */
+        quals[n] = test_next_line(&p);
+        n++;
+    }
+
+    *names_out = names;
+    *seqs_out  = seqs;
+    *quals_out = quals;
+    *n_out = n;
+    *backing_out = buf;
+    return 0;
 }
 
 /* The SAM flag of a record that did not align. */
