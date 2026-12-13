@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string>
 #include <exception>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <time.h>
@@ -74,6 +75,8 @@
 #include "outq.h"
 #include "aligner_seed2.h"
 #include "bt2_search.h"
+#include "bt2_api_common.h"
+#include "start_thread.h"
 
 using namespace std;
 
@@ -4672,6 +4675,7 @@ static void multiseedSearchWorkerThread(void (*worker)(void*), void *vp) {
 		multiseed_readahead_factory->stop();
 		((thread_tracking_pair*)vp)->done->fetch_add(1);
 	}
+	bt2_test_worker_exiting();
 }
 
 #ifndef _WIN32
@@ -4956,44 +4960,62 @@ static void multiseedSearch(
 		}
 #endif
 
+		// A worker that cannot start (no thread to be had), or anything else
+		// this loop throws, ends the run: the reads stop, so the workers that
+		// did start end, and the error goes on once they are joined, as a
+		// worker's own error does. Every worker thread is joined, so none is
+		// running when this returns.
+		std::exception_ptr loop_error;
 		for(int i = 0; i < nthreads; i++) {
-			tids.push_back(i);
-			tps[i].tid = i;
-			tps[i].done = &all_threads_done;
+			try {
+				tids.push_back(i);
+				tps[i].tid = i;
+				tps[i].done = &all_threads_done;
 
-			if(runInline()) {
-				// Run the one worker here; it counts itself done.
-				threads.push_back(NULL);
-				if(bowtie2p5) {
-					multiseedSearchWorker_2p5((void*)&tps[i]);
-				} else {
-					multiseedSearchWorker((void*)&tps[i]);
+				if(runInline()) {
+					// Run the one worker here; it counts itself done.
+					threads.push_back(NULL);
+					if(bowtie2p5) {
+						multiseedSearchWorker_2p5((void*)&tps[i]);
+					} else {
+						multiseedSearchWorker((void*)&tps[i]);
+					}
+					continue;
 				}
-				continue;
+				// The list holds the thread before it starts: a list that
+				// could not grow then would leave it running, unjoined.
+				std::unique_ptr<std::thread> slot(new std::thread());
+				threads.push_back(slot.get());
+				std::thread *worker = slot.release(); // the list's now
+				*worker = startThread(BT2_TEST_THREAD_WORKER,
+					"alignment thread", i + 1, nthreads, multiseedSearchWorkerThread,
+					bowtie2p5 ? multiseedSearchWorker_2p5 : multiseedSearchWorker,
+					(void*)&tps[i]);
+			} catch(...) {
+				loop_error = std::current_exception();
+				std::lock_guard<std::mutex> lk(multiseed_error_mutex);
+				if(!multiseed_error) multiseed_error = loop_error;
+				readahead_factory.stop();
+				break;
 			}
-			if(bowtie2p5) {
-				threads.push_back(new std::thread(multiseedSearchWorkerThread,
-					multiseedSearchWorker_2p5, (void*)&tps[i]));
-			} else {
-				threads.push_back(new std::thread(multiseedSearchWorkerThread,
-					multiseedSearchWorker, (void*)&tps[i]));
-			}
-			threads[i]->detach();
 			SLEEP(10);
 		}
 
 #ifndef _WIN32
-		if(thread_stealing) {
+		if(thread_stealing && !loop_error) {
 			int orig_threads = nthreads;
 			thread_monitor(pid, orig_threads, tids, threads);
 		}
 #endif
 
-		while(all_threads_done < nthreads) {
+		while(!loop_error && all_threads_done < nthreads) {
 			SLEEP(10);
 		}
-		for (int i = 0; i < nthreads; ++i) {
-			delete threads[i];
+		for (size_t i = 0; i < threads.size(); ++i) {
+			if(threads[i] != NULL) {
+				if(threads[i]->joinable()) threads[i]->join();
+				delete threads[i];
+			}
 		}
 
 #ifndef _WIN32
@@ -5450,6 +5472,9 @@ bool bt2_index_is_large(const std::string& base) {
 	return false;
 }
 
+// What the last bowtie() threw (bt2_api_common.h).
+char bt2_align_last_exception[BT2_LAST_EXCEPTION_SIZE];
+
 // C++ name mangling is disabled for the bowtie() function to make it
 // easier to use Bowtie as a library.
 extern "C" {
@@ -5460,6 +5485,7 @@ extern "C" {
  * function.
  */
 int bowtie(int argc, const char **argv) {
+	bt2_align_last_exception[0] = '\0';
 	try {
 #ifdef WITH_AFFINITY
 		//CWILKS: adjust this depending on # of hyperthreads per core
@@ -5601,6 +5627,8 @@ int bowtie(int argc, const char **argv) {
 #endif
 		return 0;
 	} catch(std::exception& e) {
+		snprintf(bt2_align_last_exception, sizeof(bt2_align_last_exception),
+		         "%s", e.what());
 		cerr << "Error: Encountered exception: '" << e.what() << "'" << endl;
 		cerr << "Command: ";
 		for(int i = 0; i < argc; i++) cerr << argv[i] << " ";
@@ -5608,6 +5636,8 @@ int bowtie(int argc, const char **argv) {
 		return 1;
 	} catch(int e) {
 		if(e != 0) {
+			snprintf(bt2_align_last_exception, sizeof(bt2_align_last_exception),
+			         "internal Bowtie 2 exception (#%d)", e);
 			cerr << "Error: Encountered internal Bowtie 2 exception (#" << e << ")" << endl;
 			cerr << "Command: ";
 			for(int i = 0; i < argc; i++) cerr << argv[i] << " ";

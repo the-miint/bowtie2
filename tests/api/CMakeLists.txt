@@ -10,6 +10,9 @@ add_compile_options(-UNDEBUG)
 macro(add_api_test name)
   add_executable(${name} ${name}.c)
   target_link_libraries(${name} bowtie2-align-s-lib)
+  # Where a test writes its files
+  target_compile_definitions(${name} PRIVATE
+    TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
   set_target_properties(${name} PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED ON)
@@ -92,10 +95,26 @@ set_tests_properties(api-test_outfilebuf_write_error PROPERTIES
   SKIP_RETURN_CODE 77
   TIMEOUT 120)
 
+# OutFileBuf starts its writer once its file is open; a constructor that
+# throws leaves no thread or descriptor behind (a C++ unit test)
+add_executable(test_outfilebuf_start test_outfilebuf_start.cpp)
+target_link_libraries(test_outfilebuf_start bowtie2-align-s-lib)
+target_compile_definitions(test_outfilebuf_start PRIVATE
+  TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME api-test_outfilebuf_start
+  COMMAND test_outfilebuf_start
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(api-test_outfilebuf_start PROPERTIES
+  SKIP_RETURN_CODE 77
+  TIMEOUT 120)
+
 # Phase 6 tests — index builder API (link against build library)
 macro(add_build_api_test name)
   add_executable(${name} ${name}.c)
   target_link_libraries(${name} bowtie2-build-s-lib)
+  # Where a test writes its files
+  target_compile_definitions(${name} PRIVATE
+    TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
   set_target_properties(${name} PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED ON)
@@ -113,6 +132,12 @@ add_build_api_test(test_build_error)
 add_build_api_test(test_build_context_reuse)
 add_build_api_test(test_build_log_callback)
 add_build_api_test(test_build_no_stdout)
+# An empty reference file is skipped, and what read it freed
+add_build_api_test(test_build_empty_reference)
+# A failed suffix-array block fails a build at more than one thread, with
+# no thread of it left running
+add_build_api_test(test_build_block_failure)
+set_tests_properties(api-test_build_block_failure PROPERTIES TIMEOUT 300)
 
 # Phase 7 integration test — links combined lib (aligner + builder)
 add_executable(test_build_then_align test_build_then_align.c)
@@ -134,6 +159,23 @@ add_test(NAME api-test_nthreads_config
   COMMAND test_nthreads_config
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
+# A thread that cannot start fails the run, naming it, with no thread of the
+# run left behind (combined lib: alignment and the index builder's pool)
+add_executable(test_thread_start_failure test_thread_start_failure.c)
+target_link_libraries(test_thread_start_failure bowtie2-combined-s-lib)
+set_target_properties(test_thread_start_failure PROPERTIES
+  C_STANDARD 11
+  C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_thread_start_failure PRIVATE
+  TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME api-test_thread_start_failure
+  COMMAND test_thread_start_failure
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(api-test_thread_start_failure PROPERTIES
+  SKIP_RETURN_CODE 77
+  TIMEOUT 300)
+# A run returns once its alignment workers have ended
+add_api_test(test_align_joins_workers)
 # Reproducer for GPL-boundary macOS aarch64 SIGSEGV with all-N + no_unal
 add_executable(test_repro_no_unal_all_n test_repro_no_unal_all_n.c)
 target_link_libraries(test_repro_no_unal_all_n bowtie2-combined-s-lib)

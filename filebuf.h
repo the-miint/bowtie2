@@ -32,6 +32,7 @@
 #include <stdint.h>
 #include <stdexcept>
 #include "assert_helpers.h"
+#include "start_thread.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <zlib.h>
@@ -637,17 +638,19 @@ public:
 	OutFileBuf(const std::string& out, bool binary = false, bool async = true) :
 		name_(out.c_str()), out_(NULL), cur_(0), closed_(false),
 		asyncData_(out_),
-		asynct_(startWriter(async, &asyncData_)),
+		asynct_(),
 		buf1_(new char[BUF_SZ]), buf2_(new char[BUF_SZ]), cap1_(BUF_SZ), cap2_(BUF_SZ),
 		buf_(buf1_), cap_(cap1_)
 	{
 		out_ = fopen(out.c_str(), binary ? "wb" : "w");
 		if(out_ == NULL) {
 			std::cerr << "Error: Could not open alignment output file " << out.c_str() << std::endl;
+			release(false);
 			throw 1;
 		}
 		if(setvbuf(out_, NULL, _IOFBF, 10* 1024* 1024)) 
 			std::cerr << "Warning: Could not allocate the proper buffer size for output file stream. " << std::endl;
+		startWriting(async, true);
 	}
 
 	/**
@@ -658,7 +661,7 @@ public:
 	OutFileBuf(const char *out, bool binary = false, bool async = true) :
 		name_(out), out_(NULL), cur_(0), closed_(false),
 		asyncData_(out_),
-		asynct_(startWriter(async, &asyncData_)),
+		asynct_(),
 		buf1_(new char[BUF_SZ]), buf2_(new char[BUF_SZ]), cap1_(BUF_SZ), cap2_(BUF_SZ),
 		buf_(buf1_), cap_(cap1_)
 	{
@@ -666,8 +669,10 @@ public:
 		out_ = fopen(out, binary ? "wb" : "w");
 		if(out_ == NULL) {
 			std::cerr << "Error: Could not open alignment output file " << out << std::endl;
+			release(false);
 			throw 1;
 		}
+		startWriting(async, true);
 	}
 
 	/**
@@ -677,9 +682,12 @@ public:
 	explicit OutFileBuf(bool async = true) :
 		name_("cout"), out_(stdout), cur_(0), closed_(false),
 		asyncData_(out_),
-		asynct_(startWriter(async, &asyncData_)),
+		asynct_(),
 		buf1_(new char[BUF_SZ]), buf2_(new char[BUF_SZ]), cap1_(BUF_SZ), cap2_(BUF_SZ),
-		buf_(buf1_), cap_(cap1_) {}
+		buf_(buf1_), cap_(cap1_)
+	{
+		startWriting(async, false);
+	}
 	
 	/**
 	 * Close buffer when object is destroyed.
@@ -1043,9 +1051,32 @@ private:
 		}
 	}
 
-	// The writer thread, or none (async false), when flush() writes itself.
-	static std::thread startWriter(bool async, AsyncData *d) {
-		return async ? std::thread(writeAsync, d) : std::thread();
+	// Start the writer thread (async; without it flush() writes itself)
+	// once the file is open, the last thing a constructor does: a
+	// constructor that throws leaves no thread running (destroying a
+	// joinable thread ends the process), and frees what it holds, its file
+	// too if it opened it (own_file), since its destructor does not run.
+	void startWriting(bool async, bool own_file) {
+		if(!async) return;
+		try {
+			asynct_ = startThread(BT2_TEST_THREAD_WRITER,
+				"the output writer thread", 0, 0, writeAsync, &asyncData_);
+		} catch(...) {
+			release(own_file);
+			throw;
+		}
+	}
+
+	// Free the buffers and, with close_file, close the file: for a
+	// constructor that throws.
+	void release(bool close_file) {
+		if(close_file && out_ != NULL) {
+			fclose(out_);
+			out_ = NULL;
+		}
+		delete[] buf2_;
+		delete[] buf1_;
+		buf1_ = buf2_ = NULL;
 	}
 
 	static constexpr size_t BUF_SZ = 16ul * 1024ul;

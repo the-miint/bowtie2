@@ -134,7 +134,7 @@ extern "C" {
 
 #define BT2_API_VERSION_MAJOR 0
 #define BT2_API_VERSION_MINOR 5
-#define BT2_API_VERSION_PATCH 0
+#define BT2_API_VERSION_PATCH 1
 
 /* --------------------------------------------------------------------
  * Error codes

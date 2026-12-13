@@ -13,6 +13,8 @@
 #include <thread>
 #include <vector>
 
+#include "start_thread.h"
+
 template<typename T>
 class threadsafe_queue {
 private:
@@ -63,32 +65,45 @@ class thread_pool
                         }
                 }
 	}
+	// Tell the threads to end, wake each that waits, and join them all.
+	void stop_and_join() {
+		done = true;
+		{
+			std::lock_guard<std::mutex> lock(m);
+			cv.notify_all();
+		}
+		for (std::thread &thread : threads) {
+			thread.join();
+		}
+	}
 public:
 	thread_pool(int nthr):
 		done(false), nthreads(nthr)
 		{
 			try {
-                                for (int i = 0; i < nthreads; ++i) {
-                                        threads.emplace_back(
-                                                std::thread(&thread_pool::worker_thread, this));
-                                        thread_id[threads[i].get_id()] = i;
-                                }
-                        } catch (...) {
-				done = true;
+				// Room for every thread first: a push that had to grow the
+				// vector, and could not, would destroy the joinable
+				// temporary it was handed, which ends the process.
+				threads.reserve(nthreads > 0 ? nthreads : 0);
+				for (int i = 0; i < nthreads; ++i) {
+					threads.push_back(startThread(BT2_TEST_THREAD_POOL,
+						"index-building pool thread", i + 1, nthreads,
+						&thread_pool::worker_thread, this));
+					thread_id[threads[i].get_id()] = i;
+				}
+			} catch (...) {
+				// The threads that started end before the error goes on,
+				// as the destructor, which does not run, would end them:
+				// a joinable thread's destruction ends the process, and
+				// destroying the condition variable while a thread waits
+				// on it is undefined (glibc waits for the waiter, forever).
+				stop_and_join();
 				throw;
 			}
 		}
 	~thread_pool() {
-		if (nthreads > 0) {
-			done = true;
-			std::unique_lock<std::mutex> lock(m);
-			cv.notify_all();
-			lock.unlock();
-			for (std::thread &thread : threads) {
-				thread.join();
-			}
-                }
-        }
+		stop_and_join();
+	}
 
 	template<typename Function, typename... Args>
 	std::future<typename std::result_of<Function(Args...)>::type>
